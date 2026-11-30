@@ -192,6 +192,8 @@ table.bands{border-collapse:collapse;font-size:13px;margin:4px 0 6px}
 table.bands th{font-weight:600;color:var(--text-2);text-align:left;padding:3px 8px 3px 0}
 table.bands td{padding:3px 8px 3px 0}
 table.bands input{width:86px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;text-align:right}
+table.bands select{padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit}
+table.bands .bpre{display:inline-block;min-width:2.4em;color:var(--text-2);font-size:12px;text-align:right;margin-right:4px}
 table.bands .rb{border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);cursor:pointer;font:inherit;font-size:12px;padding:2px 8px;border-radius:6px;margin-right:4px}
 table.bands .rb:hover{border-color:var(--accent);color:var(--accent)}
 table.bands .rb.del:hover{border-color:var(--bad);color:var(--bad)}
@@ -232,7 +234,7 @@ body.resizing{cursor:ns-resize;user-select:none}
 <header>
   <div class="row">
     <a class="backlink" href="./#bench">← 回到工具站</a>
-    <h1>Soundcheck Log 分析工具 <span style="font-size:11px;font-weight:400;color:var(--muted)">v2026-11-27d</span></h1>
+    <h1>Soundcheck Log 分析工具 <span style="font-size:11px;font-weight:400;color:var(--muted)">v2026-11-30a</span></h1>
     <button class="btn primary" id="btnFolder">選擇資料夾…</button>
     <input type="file" id="inFolder" webkitdirectory directory multiple hidden>
     <span class="drop" id="drop">或把資料夾拖曳到這裡</span>
@@ -422,7 +424,7 @@ function getCfg(name) {
 }
 function bandList(cfg) {
   return (cfg.bands || []).map((b, i) => ({ b, i })).filter(({ b }) => b.from !== '' && b.to !== '' && Number.isFinite(+b.from) && Number.isFinite(+b.to))
-    .map(({ b, i }) => ({ letter: String.fromCharCode(65 + (i % 26)), lo: Math.min(+b.from, +b.to), hi: Math.max(+b.from, +b.to), u: b.u === '' || b.u == null ? NaN : +b.u, l: b.l === '' || b.l == null ? NaN : +b.l }));
+    .map(({ b, i }) => ({ letter: String.fromCharCode(65 + (i % 26)), mode: b.mode === 'abs' ? 'abs' : 'rel', lo: Math.min(+b.from, +b.to), hi: Math.max(+b.from, +b.to), u: b.u === '' || b.u == null ? NaN : +b.u, l: b.l === '' || b.l == null ? NaN : +b.l }));
 }
 /* 四捨五入（與 Excel ROUND 相同：.5 進位、負數對稱），避免 134.95 → 134.9 的浮點誤差 */
 /* 全形數字與符號轉半形（注音等輸入法在全形模式打出的 １３５．５、－３） */
@@ -468,10 +470,11 @@ function computeItem(it, p) {
     if (rule) {
       let b = null; rule.forEach(r => { if (it.xs[j] >= r.lo - 1e-9 && it.xs[j] <= r.hi + 1e-9) b = r; });
       const base = useMedian ? s.M : s.mean;
-      if (b && Number.isFinite(base)) {
-        s.band = { letter: b.letter, u: b.u, l: b.l, base, ref: useMedian ? '中位數 M' : '平均 μ' };
-        if (Number.isFinite(b.u)) { s.bandUraw = base + b.u; s.usl = roundTo(s.bandUraw, dec); s.bandU = true; }
-        if (Number.isFinite(b.l)) { s.bandLraw = base - b.l; s.lsl = roundTo(s.bandLraw, dec); s.bandL = true; }
+      const abs = b && b.mode === 'abs';                 // 固定值：直接用填的數字，不計算、不四捨五入
+      if (b && (abs || Number.isFinite(base))) {
+        s.band = { letter: b.letter, u: b.u, l: b.l, base, abs, ref: useMedian ? '中位數 M' : '平均 μ' };
+        if (Number.isFinite(b.u)) { s.bandUraw = abs ? b.u : base + b.u; s.usl = abs ? b.u : roundTo(s.bandUraw, dec); s.bandU = true; }
+        if (Number.isFinite(b.l)) { s.bandLraw = abs ? b.l : base - b.l; s.lsl = abs ? b.l : roundTo(s.bandLraw, dec); s.bandL = true; }
       }
     }
     s.manU = Number.isFinite(cfg.usl[k]); s.manL = Number.isFinite(cfg.lsl[k]);
@@ -888,8 +891,8 @@ function renderItem(it) {
       <button class="btn sm" id="bAllOn">全選</button>
       <button class="btn sm" id="bAllOff">全部取消</button></div>` : ''}
     ${isC ? `<div class="subhead">分段上下限（例如 A 頻段 ±3 dB、B 頻段 ±6 dB）</div>
-    <div class="note" style="margin:2px 0 4px"><b>這是規則，不是固定數值：</b>每次載入新的 log 都會用當下資料的基準重新算出上下限（表格中以綠字顯示）。每一列是一個頻段：上限 = 基準 + 上寬，下限 = 基準 − 下寬。上寬或下寬留空，那一邊就用自動計算值。起迄頻率都包含在內；頻段重疊時以下面那一列為準。沒有落在任何頻段的頻點，上下限不會變動。</div>
-    <table class="bands"><thead><tr><th></th><th>起 (Hz)</th><th>迄 (Hz)</th><th>上限 +</th><th>下限 −</th><th></th></tr></thead><tbody id="bandBody"></tbody></table>
+    <div class="note" style="margin:2px 0 4px"><b>分段設定是規則：</b>每次載入新的 log 都會重新套用（表格中以綠字顯示）。每一列是一個頻段，可選兩種方式：<b>基準 ± 寬度</b>（上限 = 基準 + 上寬，下限 = 基準 − 下寬，依每次的資料重算）或<b>固定值</b>（上限、下限直接填數字，不計算也不四捨五入）。留空的那一邊用自動計算值。起迄頻率都包含在內；頻段重疊時以下面那一列為準。沒有落在任何頻段的頻點，上下限不會變動。</div>
+    <table class="bands"><thead><tr><th></th><th>方式</th><th>起 (Hz)</th><th>迄 (Hz)</th><th>上限</th><th>下限</th><th></th></tr></thead><tbody id="bandBody"></tbody></table>
     <div class="cfg-row">
       <span class="lbl" style="min-width:0">頻段數</span>
       <span class="bandcount"><button id="bandMinus" title="減少一段（刪除最後一段）">−</button><input type="number" id="bandN" min="0" max="26"><button id="bandAdd" title="增加一段">＋</button></span>
@@ -1018,20 +1021,30 @@ function bindBands(it) {
   const body = $('#bandBody');
   const letter = i => String.fromCharCode(65 + (i % 26));
   const draw = () => {
-    body.innerHTML = cfg.bands.map((b, i) => `<tr data-i="${i}"><td><b>${letter(i)}</b></td>
+    const refName = (cfg.bandRef || 'mean') === 'median' ? 'M' : 'μ';
+    body.innerHTML = cfg.bands.map((b, i) => { const ab = b.mode === 'abs'; return `<tr data-i="${i}"><td><b>${letter(i)}</b></td>
+      <td><select data-f="mode"><option value="rel" ${ab ? '' : 'selected'}>基準 ± 寬度</option><option value="abs" ${ab ? 'selected' : ''}>固定值</option></select></td>
       <td><input type="number" data-f="from" value="${esc(b.from)}"></td>
       <td><input type="number" data-f="to" value="${esc(b.to)}"></td>
-      <td><input type="number" step="0.1" data-f="u" value="${esc(b.u)}"></td>
-      <td><input type="number" step="0.1" data-f="l" value="${esc(b.l)}"></td>
-      <td><button class="rb split" title="把這一段從中間分成兩段">分割</button><button class="rb del" title="刪除這一段">刪除</button></td></tr>`).join('')
-      || `<tr><td colspan="6" class="note">目前沒有頻段，按「＋」新增。</td></tr>`;
+      <td><span class="bpre">${ab ? '' : refName + ' +'}</span><input type="number" step="0.1" data-f="u" value="${esc(b.u)}" placeholder="${ab ? '上限值' : '寬度'}"></td>
+      <td><span class="bpre">${ab ? '' : refName + ' −'}</span><input type="number" step="0.1" data-f="l" value="${esc(b.l)}" placeholder="${ab ? '下限值' : '寬度'}"></td>
+      <td><button class="rb split" title="把這一段從中間分成兩段">分割</button><button class="rb del" title="刪除這一段">刪除</button></td></tr>`; }).join('')
+      || `<tr><td colspan="7" class="note">目前沒有頻段，按「＋」新增。</td></tr>`;
     $('#bandN').value = cfg.bands.length;
   };
   draw();
   let lrT;
   const liveRefresh = () => { if (!cfg.bandActive) return; clearTimeout(lrT); lrT = setTimeout(() => refreshItem(it), 400); };
+  body.addEventListener('change', e => {
+    const sel = e.target.closest('select[data-f="mode"]'); if (!sel) return;
+    const b = cfg.bands[+sel.closest('tr').dataset.i];
+    b.mode = sel.value;
+    if (b.mode === 'abs') { b.u = ''; b.l = ''; }                 // 寬度和絕對值意義不同，切換時清空
+    else { b.u = 3; b.l = it.oneSided ? '' : 3; }
+    saveCfg(); draw(); liveRefresh();
+  });
   body.addEventListener('input', e => {
-    const inp = e.target.closest('input[data-f]'); if (!inp) return;
+    const inp = e.target.closest('input[data-f]'); if (!inp) return;   // 方式選單在 change 處理
     const i = +inp.closest('tr').dataset.i;
     cfg.bands[i][inp.dataset.f] = inp.value.trim() === '' ? '' : +inp.value;
     saveCfg(); liveRefresh();
@@ -1052,13 +1065,13 @@ function bindBands(it) {
   const addBand = () => {
     if (cfg.bands.length >= 26) return;
     const last = cfg.bands[cfg.bands.length - 1];
-    if (last && +last.to < xmax) cfg.bands.push({ from: +last.to, to: xmax, u: last.u, l: last.l });
+    if (last && +last.to < xmax) cfg.bands.push({ from: +last.to, to: xmax, u: last.u, l: last.l, mode: last.mode });
     else if (last) {                       // 最後一段已到最高頻：把最後一段分成兩段
       const lo = Math.min(+last.from, +last.to), hi = Math.max(+last.from, +last.to);
       const gm = Math.sqrt(Math.max(lo, 1e-6) * Math.max(hi, 1e-6));
       let mid = it.xs.filter(x => x > lo && x < hi).sort((a, c) => Math.abs(Math.log(a / gm)) - Math.abs(Math.log(c / gm)))[0];
       if (mid == null) mid = Math.round(gm);
-      last.to = mid; cfg.bands.push({ from: mid, to: hi, u: last.u, l: last.l });
+      last.to = mid; cfg.bands.push({ from: mid, to: hi, u: last.u, l: last.l, mode: last.mode });
     } else cfg.bands.push({ from: xmin, to: xmax, u: 3, l: it.oneSided ? '' : 3 });
   };
   $('#bandAdd').onclick = () => { addBand(); saveCfg(); draw(); liveRefresh(); };
@@ -1071,13 +1084,15 @@ function bindBands(it) {
     saveCfg(); draw(); liveRefresh();
   };
   const ref = $('#bandRef'); ref.value = cfg.bandRef || 'mean';
-  ref.onchange = () => { cfg.bandRef = ref.value; saveCfg(); liveRefresh(); };
+  ref.onchange = () => { cfg.bandRef = ref.value; saveCfg(); draw(); liveRefresh(); };
   const same = S.items.filter(o => o.kind === 'curve' && o.yUnit === it.yUnit);
   $('#bandTarget').innerHTML = `<option value="self">本測項</option>` +
     (same.length > 1 ? `<option value="unit">單位相同的曲線測項（${same.map(o => esc(o.name)).join(window.I18N && I18N.isEn ? ', ' : '、')}）</option>` : '');
   $('#bandApply').onclick = () => {
     const bands = bandList(cfg);
     if (!bands.length) { alertMsg('請至少設定一個頻段的起迄頻率'); return; }
+    const badAbs = bands.find(b => b.mode === 'abs' && Number.isFinite(b.u) && Number.isFinite(b.l) && b.u <= b.l);
+    if (badAbs) { alertMsg(`頻段 ${badAbs.letter} 的固定上限必須大於下限`); return; }
     const targets = $('#bandTarget').value === 'unit' ? same : [it];
     const offOutside = $('#bandOff').checked;
     let cleared = 0;
@@ -1144,9 +1159,10 @@ function renderYield(it, before) {
   // 檢查四捨五入對不良台數的影響，必要時建議小數位數
   const failAt = d => it.recs.filter(r => r.ys.some((v, j) => {
     const s = it.stats[j]; if (!s.on || !Number.isFinite(v)) return false;
-    const u = s.manU ? s.usl : roundTo(s.bandU ? s.bandUraw : s.autoUslRaw, d);
+    const ab = s.band && s.band.abs;
+    const u = s.manU || (s.bandU && ab) ? s.usl : roundTo(s.bandU ? s.bandUraw : s.autoUslRaw, d);
     const lRaw = s.bandL ? s.bandLraw : s.autoLslRaw;
-    const l = s.manL ? s.lsl : (s.lsl == null ? null : roundTo(lRaw, d));
+    const l = s.manL || (s.bandL && ab) ? s.lsl : (s.lsl == null ? null : roundTo(lRaw, d));
     return (Number.isFinite(u) && v > u) || (l != null && Number.isFinite(l) && v < l);
   })).length;
   const failRaw = failAt(null);
@@ -1189,6 +1205,7 @@ function renderDetail(it) {
   const autoUt = b => `${fmt(s.mean, 3)} + ${halfTxt} = ${rnd(s.autoUslRaw, s.autoUsl, b)}`;
   const autoLt = b => s.autoLsl == null ? '不適用（單邊）' : `${fmt(s.mean, 3)} − ${halfTxt} = ${rnd(s.autoLslRaw, s.autoLsl, b)}`;
   const bandTxt = (side) => { const b = s.band, w = side === 'u' ? b.u : b.l, v = side === 'u' ? s.usl : s.lsl, raw = side === 'u' ? s.bandUraw : s.bandLraw;
+    if (b.abs) return `<span style="color:var(--ok)">分段規則 ${b.letter}（固定值）：<b>${+v.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${side === 'u' ? autoUt(false) : autoLt(false)}</span>`;
     return `<span style="color:var(--ok)">分段規則 ${b.letter}：${b.ref} ${fmt(b.base, 3)} ${side === 'u' ? '+' : '−'} ${fmt(w, 2)} = ${rnd(raw, v, true)}</span> ${u}<br><span style="color:var(--muted)">自動計算值：${side === 'u' ? autoUt(false) : autoLt(false)}</span>`; };
   const uRow = s.bandU ? bandTxt('u') : s.manU ? `<span style="color:var(--accent)">手動設定 <b>${+s.usl.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${autoUt(false)}</span>` : `${autoUt(true)} ${u}`;
   const lRow = s.bandL ? bandTxt('l') : s.manL ? `<span style="color:var(--accent)">手動設定 <b>${+s.lsl.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${autoLt(false)}</span>` : s.autoLsl == null ? autoLt(false) : `${autoLt(true)} ${u}`;
@@ -1251,8 +1268,9 @@ function renderTable(it) {
       const man = kind === 'usl' ? s.manU : s.manL;
       const band = kind === 'usl' ? s.bandU : s.bandL;
       const shown = band ? (kind === 'usl' ? s.usl : s.lsl) : (kind === 'usl' ? s.autoUsl : s.autoLsl);
+      const shownTxt = shown == null || !Number.isFinite(shown) ? '—' : band && s.band.abs ? String(+shown.toFixed(4)) : fmtL(shown);
       const val = man ? +(kind === 'usl' ? s.usl : s.lsl).toFixed(4) : '';
-      return `<td data-j="${j}"${cc(j)}><input class="lim${man ? ' man' : band ? ' band' : ''}" inputmode="decimal" data-lim="${kind}" data-j="${j}" value="${val}" placeholder="${shown == null || !Number.isFinite(shown) ? '—' : fmtL(shown)}" title="${man ? '手動（固定值）' : band ? '分段規則 ' + s.band.letter : '自動計算'}"></td>`;
+      return `<td data-j="${j}"${cc(j)}><input class="lim${man ? ' man' : band ? ' band' : ''}" inputmode="decimal" data-lim="${kind}" data-j="${j}" value="${val}" placeholder="${shownTxt}" title="${man ? '手動（固定值）' : band ? '分段規則 ' + s.band.letter + (s.band.abs ? '（固定值）' : '') : '自動計算'}"></td>`;
     }).join('')}</tr>`;
   h += limRow('上限 USL', 'usl');
   h += `<tr class="sum"><td class="stk c0"></td><td class="stk c1">平均 μ</td><td></td><td></td>${it.stats.map((s, j) => `<td data-j="${j}"${cc(j)}>${fmt(s.mean)}</td>`).join('')}</tr>`;
@@ -1506,7 +1524,7 @@ function drawChart(it) {
     const s = it.stats[j];
     const r = it.recs[i], v = r.ys[j];
     const state = !s.on ? '<span class="tag warn">未測試頻點</span>' : s.out.has(i) ? '<span class="tag bad">離群（不納入計算）</span>' : (Number.isFinite(s.usl) && (v > s.usl || (s.lsl != null && v < s.lsl))) ? '<span class="tag warn">超出上下限</span>' : '<span class="tag ok">正常</span>';
-    tip.innerHTML = `<span class="sncol" style="--c:${snColor(r.sn)}"></span><b>${esc(r.sn)}</b> ${state}<br>${isC ? `f = ${fmtF(xv[j])} Hz　` : ''}值 = <b>${fmt(v)}</b> ${esc(it.yUnit)}<br><span class="s">USL ${s.manU ? +s.usl.toFixed(4) : fmtL(s.usl)}　μ ${fmt(s.mean)}${s.lsl != null ? '　LSL ' + (s.manL ? +s.lsl.toFixed(4) : fmtL(s.lsl)) : ''}${s.manU || s.manL ? '（手動）' : ''}</span><br><span class="s">${esc(r.time)}</span>${r.tries > 1 ? `<br><span class="s">${S.p.latestOnly ? `重測：共 ${r.tries} 筆，這是最新一筆${S.selSn === r.sn ? '（較早的以虛線顯示）' : '（點選後以虛線顯示較早的）'}` : `重測：第 ${r.tryNo} / ${r.tries} 次`}</span>` : ''}`;
+    tip.innerHTML = `<span class="sncol" style="--c:${snColor(r.sn)}"></span><b>${esc(r.sn)}</b> ${state}<br>${isC ? `f = ${fmtF(xv[j])} Hz　` : ''}值 = <b>${fmt(v)}</b> ${esc(it.yUnit)}<br><span class="s">USL ${s.manU || (s.bandU && s.band.abs) ? +s.usl.toFixed(4) : fmtL(s.usl)}　μ ${fmt(s.mean)}${s.lsl != null ? '　LSL ' + (s.manL || (s.bandL && s.band.abs) ? +s.lsl.toFixed(4) : fmtL(s.lsl)) : ''}${s.manU || s.manL ? '（手動）' : ''}</span><br><span class="s">${esc(r.time)}</span>${r.tries > 1 ? `<br><span class="s">${S.p.latestOnly ? `重測：共 ${r.tries} 筆，這是最新一筆${S.selSn === r.sn ? '（較早的以虛線顯示）' : '（點選後以虛線顯示較早的）'}` : `重測：第 ${r.tryNo} / ${r.tries} 次`}</span>` : ''}`;
     tip.style.display = 'block';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(W - tw - 4, px + 14)) + 'px';
@@ -1770,7 +1788,7 @@ $('#inCfg').onchange = async e => {
     S.cfg = {};
     Object.entries(items).forEach(([k, c]) => {
       const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => Number.isFinite(+v)).map(([x, v]) => [x, +v]));
-      const bands = Array.isArray(c.bands) ? c.bands.map(b => ({ from: +b.from, to: +b.to, u: b.u === '' || b.u == null ? '' : +b.u, l: b.l === '' || b.l == null ? '' : +b.l })).filter(b => Number.isFinite(b.from) && Number.isFinite(b.to)) : [];
+      const bands = Array.isArray(c.bands) ? c.bands.map(b => ({ from: +b.from, to: +b.to, u: b.u === '' || b.u == null ? '' : +b.u, l: b.l === '' || b.l == null ? '' : +b.l, mode: b.mode === 'abs' ? 'abs' : 'rel' })).filter(b => Number.isFinite(b.from) && Number.isFinite(b.to)) : [];
       S.cfg[String(k)] = { off: Object.fromEntries(Object.keys(c.off || {}).map(x => [x, true])), usl: clean(c.usl), lsl: clean(c.lsl), bands, bandRef: c.bandRef === 'median' ? 'median' : 'mean', bandActive: !!c.bandActive };
       if (Number.isFinite(+c.dec) && c.dec !== null && c.dec !== '') S.cfg[String(k)].dec = Math.max(0, Math.min(4, Math.round(+c.dec)));
     });
