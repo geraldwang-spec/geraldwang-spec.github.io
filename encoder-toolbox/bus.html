@@ -110,6 +110,7 @@
           <label class="chip"><input type="checkbox" name="src" value="InterCity" checked>公路客運</label>
           <label class="chip"><input type="checkbox" name="src" value="City/Taoyuan">桃園市</label>
           <label class="chip"><input type="checkbox" name="src" value="City/Keelung">基隆市</label>
+          <span class="hint" style="align-self:center">上下車地點所在的縣市會自動加入</span>
         </div>
       </div>
     </div>
@@ -135,7 +136,13 @@
 <script>
 const API = "https://tdx.transportdata.tw/api/basic/v2/Bus";
 const TOKEN_URL = "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
-const SRC_LABEL = {"City/NewTaipei":"新北市","City/Taipei":"臺北市","InterCity":"公路客運","City/Taoyuan":"桃園市","City/Keelung":"基隆市"};
+const CITIES = {Taipei:"臺北市",NewTaipei:"新北市",Taoyuan:"桃園市",Taichung:"臺中市",Tainan:"臺南市",Kaohsiung:"高雄市",
+  Keelung:"基隆市",Hsinchu:"新竹市",HsinchuCounty:"新竹縣",MiaoliCounty:"苗栗縣",ChanghuaCounty:"彰化縣",NantouCounty:"南投縣",
+  YunlinCounty:"雲林縣",Chiayi:"嘉義市",ChiayiCounty:"嘉義縣",PingtungCounty:"屏東縣",YilanCounty:"宜蘭縣",HualienCounty:"花蓮縣",
+  TaitungCounty:"臺東縣",KinmenCounty:"金門縣",PenghuCounty:"澎湖縣",LienchiangCounty:"連江縣"};
+const SRC_LABEL = {"InterCity":"公路客運"};
+for(const [k,v] of Object.entries(CITIES)) SRC_LABEL["City/"+k]=v;
+const CITY_BY_NAME = Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[v,k]));
 const WEEK = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const WEEK_ZH = ["日","一","二","三","四","五","六"];
 
@@ -352,7 +359,8 @@ function findMatches(src, routes, A, B){
     const S=x=>({StopUID:x[0], StopName:{Zh_tw:x[1]}, StopSequence:x[4]});
     res.push({ src, routeUID:r.u, routeName:r.n, subRouteUID:r.su, subRouteName:r.sn, direction:r.d,
       first:st[0]?.[1], last:st[st.length-1]?.[1], board:S(st[best.i]), alight:S(st[best.j]),
-      nStops:best.j-best.i, walkA:Math.round(best.a), walkB:Math.round(best.b), score:best.score, operator:r.o });
+      nStops:best.j-best.i, walkA:Math.round(best.a), walkB:Math.round(best.b), score:best.score, operator:r.o,
+      path:st.slice(best.i,best.j+1).map(x=>[x[2],x[3],x[1]]) });
   }
   return res;
 }
@@ -428,30 +436,75 @@ async function resolvePlace(which, text, stops){
   return {anchors:Object.assign([{lat:hit.lat,lon:hit.lon}],{places:1}), kind:"geo", label:hit.label};
 }
 
+/* ---------- 地點在哪個縣市（自動加入該縣市公車）---------- */
+const cityCache = {};
+async function detectCity(p){
+  const key=p.lat.toFixed(3)+","+p.lon.toFixed(3);
+  if(key in cityCache) return cityCache[key];
+  let code=null;
+  try{
+    const d = await tdx(`${GEO}/GeoLocating/District/LocationX/${p.lon}/LocationY/${p.lat}`, {});
+    const r = Array.isArray(d)?d[0]:d;
+    if(r){
+      if(r.City && CITIES[r.City]) code=r.City;
+      else if(r.CityName) code=CITY_BY_NAME[r.CityName.replace(/台/g,"臺")]||null;
+    }
+  }catch(e){ if(e.status===429) throw e; }
+  return cityCache[key]=code;
+}
+
 /* ---------- 地圖（Leaflet + OpenStreetMap）---------- */
+const PALETTE=["#e6194b","#3cb44b","#4363d8","#f58231","#911eb4","#008080","#f032e6","#9a6324","#800000","#000075","#808000","#469990"];
 function loadLeaflet(){
   if(window.L) return Promise.resolve();
   return new Promise((res,rej)=>{ const sc=document.createElement("script");
     sc.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); });
 }
-let mapObj=null;
-async function drawMap(el, fromR, toR, gA, gB){
+let mapObj=null, mapLines={};
+async function drawMap(el, fromR, toR, gA, gB, lines=[]){
   try{ await loadLeaflet(); }catch(e){ el.remove(); return; }
   if(mapObj){ mapObj.remove(); mapObj=null; }
-  mapObj = L.map(el);
+  mapObj = L.map(el); mapLines={};
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19, attribution:"© OpenStreetMap"}).addTo(mapObj);
   const pts=[];
+  // 路線：從上車站到下車站，依停靠站連線；第二段（轉乘後）用虛線
+  for(const ln of lines){
+    const group=L.featureGroup().addTo(mapObj);
+    ln.legs.forEach((leg,k)=>{
+      const ll=leg.path.filter(p=>p[0]).map(p=>[p[0],p[1]]); if(ll.length<2) return;
+      L.polyline(ll,{color:ln.color,weight:5,opacity:.85,dashArray:k?"8 8":null}).addTo(group)
+        .bindPopup(`<b>${esc(leg.name)}</b> ${esc(leg.path[0][2])} → ${esc(leg.path[leg.path.length-1][2])}`);
+      L.circleMarker(ll[0],{radius:5,color:ln.color,fillColor:"#fff",fillOpacity:1,weight:3}).addTo(group).bindTooltip(leg.name+" 上車："+leg.path[0][2]);
+      L.circleMarker(ll[ll.length-1],{radius:5,color:ln.color,fillColor:ln.color,fillOpacity:1}).addTo(group).bindTooltip(leg.name+" 下車："+leg.path[leg.path.length-1][2]);
+      ll.forEach(p=>pts.push(p));
+    });
+    mapLines[ln.id]=group;
+  }
   const stopMarker=(g,color)=>{
     const names=[...new Set([...g.routes.values()].map(r=>r.name))].sort((a,b)=>a.localeCompare(b,"zh-Hant",{numeric:true}));
-    L.circleMarker([g.lat,g.lon],{radius:7,color,weight:2,fillColor:"#fff",fillOpacity:1}).addTo(mapObj)
+    L.circleMarker([g.lat,g.lon],{radius:4,color,weight:2,fillColor:"#fff",fillOpacity:1}).addTo(mapObj)
       .bindPopup(`<b>${esc(g.name)}</b>（${Math.round(g.d)} 公尺）<br>${esc(names.join("、"))}`);
-    pts.push([g.lat,g.lon]);
+    if(!lines.length) pts.push([g.lat,g.lon]);
   };
   gA.forEach(g=>stopMarker(g,"#0f7b6c")); gB.forEach(g=>stopMarker(g,"#b25e09"));
   const here=(r,color,txt)=>{ if(!r || r.kind==="stop") return; const a=r.anchors[0];
     L.circleMarker([a.lat,a.lon],{radius:9,color,fillColor:color,fillOpacity:.9}).addTo(mapObj).bindPopup(esc(txt)); pts.push([a.lat,a.lon]); };
   here(fromR,"#0f7b6c","上車地點："+fromR.label); here(toR,"#b25e09","下車地點："+(toR?.label||""));
   if(pts.length) mapObj.fitBounds(pts,{padding:[30,30],maxZoom:17});
+}
+let focused=null;
+function focusLine(id){
+  if(!mapObj) return;
+  const show = focused===id ? null : id;  // 再點一次 = 全部顯示
+  focused = show;
+  for(const [k,g] of Object.entries(mapLines)){
+    const on = !show || k===show;
+    g.eachLayer(l=>l.setStyle && l.setStyle({opacity:on?.9:.12, fillOpacity:on?1:.1}));
+    if(on && show) g.bringToFront();
+  }
+  const g = show ? mapLines[show] : null;
+  if(g) mapObj.fitBounds(g.getBounds(),{padding:[30,30],maxZoom:16});
+  $("map").scrollIntoView({behavior:"smooth",block:"center"});
 }
 
 /* ---------- 這裡可以搭的公車（以路線為主）---------- */
@@ -561,7 +614,8 @@ function legOf(e, which){
   const st=e.r.s, from=which===1?e.i:e.k, to=which===1?e.k:e.j;
   const S=x=>({StopUID:x[0], StopName:{Zh_tw:x[1]}, StopSequence:x[4]});
   return {src:e.src, routeUID:e.r.u, routeName:e.r.n, subRouteUID:e.r.su, direction:e.r.d,
-    first:st[0]?.[1], last:st[st.length-1]?.[1], board:S(st[from]), alight:S(st[to]), nStops:to-from};
+    first:st[0]?.[1], last:st[st.length-1]?.[1], board:S(st[from]), alight:S(st[to]), nStops:to-from,
+    path:st.slice(from,to+1).map(x=>[x[2],x[3],x[1]])};
 }
 
 /* ---------- 班表 ---------- */
@@ -663,8 +717,23 @@ async function runSearch(){
     const toR = to ? await resolvePlace("to", to, stops) : null;
     for(const [r,t] of [[fromR,from],[toR,to]]) if(r && r.anchors.places>8)
       throw new Error("「"+t+"」對到太多地方（"+r.anchors.places+" 處），請打完整一點的站名，或改打地址");
+
+    // 上下車地點所在的縣市沒勾到，就自動加入
+    const added=[];
+    if(tokenCache){
+      setStatus("確認上下車地點所在的縣市…");
+      for(const r of [fromR,toR]){ if(!r) continue;
+        const code = await detectCity(r.anchors[0]); const src = code && "City/"+code;
+        if(src && !datasets.some(d=>d.src===src)){
+          try{ datasets.push({src, ...(await loadSource(src))}); added.push(SRC_LABEL[src]); }
+          catch(e){ if(isFatal(e)) throw e; errs.push(SRC_LABEL[src]+"："+e.message); }
+        }
+      }
+      if(added.length){ stops.splice(0, stops.length, ...allStops(datasets)); }
+    }
     setStatus("在本機比對路線…");
     const A=nearMap(fromR.anchors,stops,radius), B=toR?nearMap(toR.anchors,stops,radius):{};
+    const farKm = toR ? dist(fromR.anchors[0].lat,fromR.anchors[0].lon,toR.anchors[0].lat,toR.anchors[0].lon)/1000 : 0;
     const fromName = fromR.kind==="gps" ? "目前位置" : from, toName = toR ? (toR.kind==="gps" ? "目前位置" : to) : "";
 
     // 沒填下車地點：只列附近站牌＋地圖
@@ -676,6 +745,7 @@ async function runSearch(){
       out.insertAdjacentHTML("beforeend",
         renderRoutesFrom("從「"+fromName+"」可以搭的公車（步行 "+radius+" 公尺內）", routesFrom(A, datasets)) +
         renderNearby("「"+fromName+"」附近的公車站", gA, radius));
+      if(added.length) out.insertAdjacentHTML("afterbegin", `<p class="hint">已自動加入 ${esc(added.join("、"))} 的公車資料。</p>`);
       if(gA.length) drawMap($("map"), fromR, null, gA, []);
       setStatus(tokenFailed ? "金鑰沒用上："+tokenFailed.why : "完成", !!tokenFailed);
       return;
@@ -694,11 +764,18 @@ async function runSearch(){
     out.innerHTML = matches.length
       ? `<div class="summary">${dd.getMonth()+1}/${dd.getDate()}（週${WEEK_ZH[dd.getDay()]}）從「${esc(fromName)}」到「${esc(toName)}」共 ${matches.length} 條直達路線（步行 ${radius} 公尺內）</div>`
       : `<div class="card empty">步行 ${radius} 公尺內沒有直達「${esc(toName)}」的公車，請看下面的轉乘方式，或把步行距離調大。</div>`;
-    const cards = matches.map(m=>{
+    if(added.length) out.insertAdjacentHTML("afterbegin", `<p class="hint">已自動加入 ${esc(added.join("、"))} 的公車資料。</p>`);
+    out.insertAdjacentHTML("beforeend", `<div id="map"></div>`);
+    const lines=[];
+    const cards = matches.map((m,k)=>{
+      const color=PALETTE[lines.length%PALETTE.length], id="d"+k;
+      lines.push({id, color, legs:[{name:m.routeName, path:m.path}]});
       const div=document.createElement("div"); div.className="route";
       div.innerHTML = `
         <div class="rhead">
+          <span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${color}"></span>
           <span class="rname">${esc(m.routeName)}</span>
+          <button class="ghost" type="button" data-map="${id}" style="margin-left:auto;padding:4px 10px">🗺 在地圖上看</button>
           ${m.subRouteName && m.subRouteName!==m.routeName ? `<span class="tag gray">${esc(m.subRouteName)}</span>`:""}
           <span class="tag">${esc(SRC_LABEL[m.src])}</span>
           <span class="tag gray">${m.nStops} 站</span>
@@ -720,12 +797,17 @@ async function runSearch(){
       out.insertAdjacentHTML("beforeend", `<div class="summary" style="margin-top:20px">轉乘一次（${transfers.length} 種）</div>`);
       for(const t of transfers){
         const L1=legOf(t.e1,1), L2=legOf(t.e2,2);
+        const color=PALETTE[lines.length%PALETTE.length], id="t"+lines.length;
+        lines.push({id, color, legs:[{name:L1.routeName, path:L1.path},{name:L2.routeName, path:L2.path}]});
         const div=document.createElement("div"); div.className="route";
         const leg=(L,n)=>`<div class="path"><span class="rname" style="font-size:1.1rem">${esc(L.routeName)}</span>
           <span class="tag">${esc(SRC_LABEL[L.src])}</span> <span class="hint">往 ${esc(L.last)}・${L.nStops} 站</span><br>
           ${esc(L.board.StopName.Zh_tw)} → ${esc(L.alight.StopName.Zh_tw)}
           <div class="sched" data-leg="${n}"><button class="ghost" type="button">看 ${esc(L.routeName)} 這天的班表</button></div></div>`;
-        div.innerHTML = `<div class="rmeta">上車：${esc(L1.board.StopName.Zh_tw)}${walk(Math.round(A[L1.board.StopUID]))}　下車：${esc(L2.alight.StopName.Zh_tw)}${walk(Math.round(B[L2.alight.StopUID]))}</div>`
+        div.innerHTML = `<div class="rhead"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${color}"></span>
+          <b>${esc(L1.routeName)} → ${esc(L2.routeName)}</b>
+          <button class="ghost" type="button" data-map="${id}" style="margin-left:auto;padding:4px 10px">🗺 在地圖上看</button></div>
+          <div class="rmeta">上車：${esc(L1.board.StopName.Zh_tw)}${walk(Math.round(A[L1.board.StopUID]))}　下車：${esc(L2.alight.StopName.Zh_tw)}${walk(Math.round(B[L2.alight.StopUID]))}</div>`
           + leg(L1,1)
           + `<div class="note" style="background:var(--accent-soft);color:var(--accent)">在「${esc(L1.alight.StopName.Zh_tw)}」下車${t.w<30?"，同站":"，走 "+t.w+" 公尺到「"+esc(L2.board.StopName.Zh_tw)+"」"}轉乘</div>`
           + leg(L2,2);
@@ -734,13 +816,22 @@ async function runSearch(){
       }
     }
 
+    // 長途又找不到：提示，並且不畫縮到很遠的空地圖
+    if(!lines.length && farKm>30){
+      $("map").remove();
+      out.insertAdjacentHTML("beforeend", `<div class="note">兩地直線距離約 ${Math.round(farKm)} 公里，通常要搭火車或國道客運。建議分段查：先查「${esc(fromName)}」到附近的轉運站或火車站（例如「臺北轉運站」「板橋車站」），再查從「${esc(toName)}」附近的車站到目的地。</div>`);
+    }
+
     // 附近站牌
     const gA=nearbyList(A, datasets), gB=nearbyList(B, datasets);
     out.insertAdjacentHTML("beforeend",
-      `<div class="summary" style="margin-top:20px">附近的公車站</div><div id="map"></div>` +
+      `<div class="summary" style="margin-top:20px">附近的公車站</div>` +
       renderNearby("「"+fromName+"」附近 "+radius+" 公尺（綠色）", gA, radius) +
       renderNearby("「"+toName+"」附近 "+radius+" 公尺（橘色）", gB, radius));
-    drawMap($("map"), fromR, toR, gA, gB);
+    if($("map")){
+      await drawMap($("map"), fromR, toR, gA, gB, lines);
+      out.querySelectorAll("[data-map]").forEach(b=>b.onclick=()=>focusLine(b.dataset.map));
+    }else out.querySelectorAll("[data-map]").forEach(b=>b.remove());
 
     cards.forEach(({m,el})=>{
       el.querySelector("button").onclick = async ()=>{
