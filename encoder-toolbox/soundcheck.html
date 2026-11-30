@@ -178,6 +178,7 @@ table.xl input.lim:hover{border-color:var(--border)}
 table.xl input.lim:focus{outline:none;border-color:var(--accent);background:var(--surface)}
 table.xl input.lim.man{color:var(--accent);font-weight:700}
 table.xl input.lim.band::placeholder{color:var(--ok);font-weight:600}
+table.xl td.hid{background-image:repeating-linear-gradient(45deg,transparent 0 4px,var(--grid) 4px 5px)}
 table.xl td.off{color:var(--muted);background-image:repeating-linear-gradient(135deg,transparent 0 5px,var(--grid) 5px 6px)}
 table.xl td.ctr{text-align:center}
 table.xl td.hint{font-size:11px;color:var(--muted);text-align:left;font-weight:400}
@@ -191,6 +192,8 @@ table.bands{border-collapse:collapse;font-size:13px;margin:4px 0 6px}
 table.bands th{font-weight:600;color:var(--text-2);text-align:left;padding:3px 8px 3px 0}
 table.bands td{padding:3px 8px 3px 0}
 table.bands input{width:86px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;text-align:right}
+table.bands select{padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit}
+table.bands .bpre{display:inline-block;min-width:2.4em;color:var(--text-2);font-size:12px;text-align:right;margin-right:4px}
 table.bands .rb{border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);cursor:pointer;font:inherit;font-size:12px;padding:2px 8px;border-radius:6px;margin-right:4px}
 table.bands .rb:hover{border-color:var(--accent);color:var(--accent)}
 table.bands .rb.del:hover{border-color:var(--bad);color:var(--bad)}
@@ -213,6 +216,17 @@ table.bands .rb.del:hover{border-color:var(--bad);color:var(--bad)}
 .chart circle.d.old{fill:none;stroke:var(--c);stroke-width:2;stroke-dasharray:2 2;pointer-events:none}
 table.list td.rtsn{vertical-align:top;border-right:1px solid var(--grid)}
 table.list tr.rtfirst td{border-top:2px solid var(--border)}
+.chart .ov{cursor:crosshair}
+.chart.panning .ov{cursor:grabbing}
+.chart.boxing .ov{cursor:zoom-in}
+.zbox{position:absolute;border:1.5px dashed var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none;z-index:4}
+.chart-grip{height:14px;margin:2px 0 4px;cursor:ns-resize;display:flex;align-items:center;justify-content:center;border-radius:6px}
+.chart-grip span{display:block;width:56px;height:4px;border-radius:2px;background:var(--border)}
+.chart-grip:hover span,body.resizing .chart-grip span{background:var(--accent)}
+body.resizing{cursor:ns-resize;user-select:none}
+.zbtns{display:inline-flex;gap:4px}
+.zbtns .btn{min-width:30px}
+.zbtns .btn:disabled{opacity:.4;cursor:default}
 .progress{height:3px;background:var(--accent);width:0;transition:width .15s;position:absolute;left:0;bottom:-1px}
 </style>
 </head>
@@ -220,7 +234,7 @@ table.list tr.rtfirst td{border-top:2px solid var(--border)}
 <header>
   <div class="row">
     <a class="backlink" href="./#bench">← 回到工具站</a>
-    <h1>Soundcheck Log 分析工具 <span style="font-size:11px;font-weight:400;color:var(--muted)">v2026-11-26c</span></h1>
+    <h1>Soundcheck Log 分析工具 <span style="font-size:11px;font-weight:400;color:var(--muted)">v2026-11-30a</span></h1>
     <button class="btn primary" id="btnFolder">選擇資料夾…</button>
     <input type="file" id="inFolder" webkitdirectory directory multiple hidden>
     <span class="drop" id="drop">或把資料夾拖曳到這裡</span>
@@ -410,7 +424,7 @@ function getCfg(name) {
 }
 function bandList(cfg) {
   return (cfg.bands || []).map((b, i) => ({ b, i })).filter(({ b }) => b.from !== '' && b.to !== '' && Number.isFinite(+b.from) && Number.isFinite(+b.to))
-    .map(({ b, i }) => ({ letter: String.fromCharCode(65 + (i % 26)), lo: Math.min(+b.from, +b.to), hi: Math.max(+b.from, +b.to), u: b.u === '' || b.u == null ? NaN : +b.u, l: b.l === '' || b.l == null ? NaN : +b.l }));
+    .map(({ b, i }) => ({ letter: String.fromCharCode(65 + (i % 26)), mode: b.mode === 'abs' ? 'abs' : 'rel', lo: Math.min(+b.from, +b.to), hi: Math.max(+b.from, +b.to), u: b.u === '' || b.u == null ? NaN : +b.u, l: b.l === '' || b.l == null ? NaN : +b.l }));
 }
 /* 四捨五入（與 Excel ROUND 相同：.5 進位、負數對稱），避免 134.95 → 134.9 的浮點誤差 */
 /* 全形數字與符號轉半形（注音等輸入法在全形模式打出的 １３５．５、－３） */
@@ -456,10 +470,11 @@ function computeItem(it, p) {
     if (rule) {
       let b = null; rule.forEach(r => { if (it.xs[j] >= r.lo - 1e-9 && it.xs[j] <= r.hi + 1e-9) b = r; });
       const base = useMedian ? s.M : s.mean;
-      if (b && Number.isFinite(base)) {
-        s.band = { letter: b.letter, u: b.u, l: b.l, base, ref: useMedian ? '中位數 M' : '平均 μ' };
-        if (Number.isFinite(b.u)) { s.bandUraw = base + b.u; s.usl = roundTo(s.bandUraw, dec); s.bandU = true; }
-        if (Number.isFinite(b.l)) { s.bandLraw = base - b.l; s.lsl = roundTo(s.bandLraw, dec); s.bandL = true; }
+      const abs = b && b.mode === 'abs';                 // 固定值：直接用填的數字，不計算、不四捨五入
+      if (b && (abs || Number.isFinite(base))) {
+        s.band = { letter: b.letter, u: b.u, l: b.l, base, abs, ref: useMedian ? '中位數 M' : '平均 μ' };
+        if (Number.isFinite(b.u)) { s.bandUraw = abs ? b.u : base + b.u; s.usl = abs ? b.u : roundTo(s.bandUraw, dec); s.bandU = true; }
+        if (Number.isFinite(b.l)) { s.bandLraw = abs ? b.l : base - b.l; s.lsl = abs ? b.l : roundTo(s.bandLraw, dec); s.bandL = true; }
       }
     }
     s.manU = Number.isFinite(cfg.usl[k]); s.manL = Number.isFinite(cfg.lsl[k]);
@@ -507,6 +522,10 @@ const pct = v => (v * 100).toFixed(v > 0 && v < 0.001 ? 3 : 2) + '%';
 /* ===================== 狀態 ===================== */
 const S = { snColors: new Map(), raw: [], fileCount: 0, skipped: [], items: [], tab: 'overview', selFreq: {}, selSn: null, chartOpt: {}, p: null, cfg: {} };
 S.cfg = loadCfg();
+S.zoom = {};
+S.showOutlier = (() => { try { return localStorage.getItem('soundcheckTool.showOutlier') !== '0'; } catch (e) { return true; } })();
+S.chartH = (() => { try { return JSON.parse(localStorage.getItem('soundcheckTool.chartH')) || {}; } catch (e) { return {}; } })();
+S.wheelZoom = (() => { try { return localStorage.getItem('soundcheckTool.wheelZoom') !== '0'; } catch (e) { return true; } })();
 function readParams() {
   return {
     k: Math.max(0.5, +$('#pK').value || 3.5),
@@ -608,7 +627,7 @@ async function loadFiles(list) {
   const tm = new Date().toTimeString().slice(0, 8);
   setStatus(`${tm} 已讀取並重新計算 ${files.length} 個檔案（${sns.size} 個序號）` + (S.skipped.length ? `，${S.skipped.length} 個無法解析` : ''));
   $('#btnExport').disabled = !S.raw.length;
-  S.tab = 'overview'; S.selSn = null; S.selFreq = {};
+  S.tab = 'overview'; S.selSn = null; S.selFreq = {}; S.zoom = {};
   recompute();
   if (!S.raw.length) $('#content').innerHTML = `<div class="empty"><b>沒有解析到任何 Soundcheck 資料。</b><br>請確認檔案是 Tab 分隔、含「Serial #:」標頭的 Soundcheck 匯出 log。</div>`;
 }
@@ -852,10 +871,16 @@ function renderItem(it) {
       <div class="ctl">
         <label><input type="checkbox" id="cFocus" ${o.focus ? 'checked' : ''}> Y 軸聚焦上下限</label>
         <label><input type="checkbox" id="cNormal" ${o.normal ? 'checked' : ''}> 顯示正常樣本</label>
+        <label title="取消勾選後，問題序號的曲線和其他序號的離群點都不畫在圖上（上下限、不良率等計算不受影響）"><input type="checkbox" id="cOut" ${S.showOutlier ? 'checked' : ''}> 顯示離群資料</label>
+        <label title="取消勾選後，滑鼠在圖上滾動會捲動頁面"><input type="checkbox" id="cWheel" ${S.wheelZoom ? 'checked' : ''}> 滾輪縮放</label>
+        <span class="zbtns"><button class="btn sm" id="cZin" title="放大">＋</button><button class="btn sm" id="cZout" title="縮小">－</button><button class="btn sm" id="cReset" title="回到完整範圍">重設縮放</button></span>
       </div></div>
+    <div class="note" id="hideNote" style="margin:0 0 4px;color:var(--warn)"></div>
     <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
+    <div class="chart-grip" id="chartGrip" title="拖曳調整圖表高度（雙擊還原）"><span></span></div>
     <div class="snlegend" id="snLegend"></div>
     <div class="note">滑鼠移到${isC ? '曲線' : '點'}上可看序號與數值；點一下可選取該序號${isC ? '和頻率（右上方會顯示該頻率的計算明細）' : ''}。</div>
+    <div class="note">縮放：滾輪放大縮小（Shift＋滾輪只縮放 Y 軸、Alt＋滾輪只縮放 X 軸）；拖曳平移；Shift＋拖曳框選放大；雙擊還原。拖曳圖表下緣的橫條可調整圖表高度。</div>
   </section>
   <section class="card" id="yieldCard"></section>
   <section class="card">
@@ -866,8 +891,8 @@ function renderItem(it) {
       <button class="btn sm" id="bAllOn">全選</button>
       <button class="btn sm" id="bAllOff">全部取消</button></div>` : ''}
     ${isC ? `<div class="subhead">分段上下限（例如 A 頻段 ±3 dB、B 頻段 ±6 dB）</div>
-    <div class="note" style="margin:2px 0 4px"><b>這是規則，不是固定數值：</b>每次載入新的 log 都會用當下資料的基準重新算出上下限（表格中以綠字顯示）。每一列是一個頻段：上限 = 基準 + 上寬，下限 = 基準 − 下寬。上寬或下寬留空，那一邊就用自動計算值。起迄頻率都包含在內；頻段重疊時以下面那一列為準。沒有落在任何頻段的頻點，上下限不會變動。</div>
-    <table class="bands"><thead><tr><th></th><th>起 (Hz)</th><th>迄 (Hz)</th><th>上限 +</th><th>下限 −</th><th></th></tr></thead><tbody id="bandBody"></tbody></table>
+    <div class="note" style="margin:2px 0 4px"><b>分段設定是規則：</b>每次載入新的 log 都會重新套用（表格中以綠字顯示）。每一列是一個頻段，可選兩種方式：<b>基準 ± 寬度</b>（上限 = 基準 + 上寬，下限 = 基準 − 下寬，依每次的資料重算）或<b>固定值</b>（上限、下限直接填數字，不計算也不四捨五入）。留空的那一邊用自動計算值。起迄頻率都包含在內；頻段重疊時以下面那一列為準。沒有落在任何頻段的頻點，上下限不會變動。</div>
+    <table class="bands"><thead><tr><th></th><th>方式</th><th>起 (Hz)</th><th>迄 (Hz)</th><th>上限</th><th>下限</th><th></th></tr></thead><tbody id="bandBody"></tbody></table>
     <div class="cfg-row">
       <span class="lbl" style="min-width:0">頻段數</span>
       <span class="bandcount"><button id="bandMinus" title="減少一段（刪除最後一段）">−</button><input type="number" id="bandN" min="0" max="26"><button id="bandAdd" title="增加一段">＋</button></span>
@@ -901,11 +926,29 @@ function renderItem(it) {
   <section class="card">
     <div class="card-h"><h3>測試資料表</h3>
       <div class="legend"><span><span class="swb" style="background:var(--bad-bg);border:1px solid var(--bad)"></span>離群（不納入計算）</span><span><span class="swb" style="background:var(--warn-bg);border:1px solid var(--warn)"></span>超出上下限</span>${isC ? '<span>點欄位標題可查看該頻率的計算明細</span>' : ''}</div></div>
+    <div class="note" id="tblNote" style="margin:0 0 6px;color:var(--warn)"></div>
     <div class="tbl-wrap" id="tbl"></div>
   </section>`;
 
-  $('#cFocus').onchange = e => { o.focus = e.target.checked; drawChart(it); };
-  $('#cNormal').onchange = e => { o.normal = e.target.checked; drawChart(it); };
+  $('#cFocus').onchange = e => { o.focus = e.target.checked; S.zoom[it.name] = null; drawChart(it); };
+  $('#cNormal').onchange = e => { o.normal = e.target.checked; S.zoom[it.name] = null; drawChart(it); renderTable(it); };
+  $('#cOut').onchange = e => { S.showOutlier = e.target.checked; try { localStorage.setItem('soundcheckTool.showOutlier', S.showOutlier ? '1' : '0'); } catch (er) { } S.zoom[it.name] = null; drawChart(it); renderTable(it); };
+  $('#cWheel').onchange = e => { S.wheelZoom = e.target.checked; try { localStorage.setItem('soundcheckTool.wheelZoom', S.wheelZoom ? '1' : '0'); } catch (er) { } };
+  $('#cReset').onclick = () => { S.zoom[it.name] = null; drawChart(it); };
+  $('#cZin').onclick = () => { const c = $('#chart'); if (c._zoomBy) c._zoomBy(0.7); };
+  $('#cZout').onclick = () => { const c = $('#chart'); if (c._zoomBy) c._zoomBy(1 / 0.7); };
+  (() => {   // 拖曳下緣調整圖表高度
+    const grip = $('#chartGrip'), key = isC ? 'c' : 's';
+    grip.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const sy = e.clientY, h0 = chartHeight(isC); let raf = 0, nh = h0;
+      document.body.classList.add('resizing');
+      const move = ev => { nh = Math.max(240, Math.min(1400, h0 + ev.clientY - sy)); if (!raf) raf = requestAnimationFrame(() => { raf = 0; S.chartH[key] = nh; drawChart(it); }); };
+      const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); document.body.classList.remove('resizing'); S.chartH[key] = nh; drawChart(it); try { localStorage.setItem(CH_KEY, JSON.stringify(S.chartH)); } catch (er) { } };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    });
+    grip.addEventListener('dblclick', () => { delete S.chartH[key]; try { localStorage.setItem(CH_KEY, JSON.stringify(S.chartH)); } catch (er) { } drawChart(it); });
+  })();
   $('#flagList').addEventListener('click', e => { const a = e.target.closest('a[data-sn]'); if (a) { e.preventDefault(); selectSn(it, a.dataset.sn, true); } });
   bindCfgCard(it);
   if (S.selFreq[it.name] == null) {
@@ -978,20 +1021,30 @@ function bindBands(it) {
   const body = $('#bandBody');
   const letter = i => String.fromCharCode(65 + (i % 26));
   const draw = () => {
-    body.innerHTML = cfg.bands.map((b, i) => `<tr data-i="${i}"><td><b>${letter(i)}</b></td>
+    const refName = (cfg.bandRef || 'mean') === 'median' ? 'M' : 'μ';
+    body.innerHTML = cfg.bands.map((b, i) => { const ab = b.mode === 'abs'; return `<tr data-i="${i}"><td><b>${letter(i)}</b></td>
+      <td><select data-f="mode"><option value="rel" ${ab ? '' : 'selected'}>基準 ± 寬度</option><option value="abs" ${ab ? 'selected' : ''}>固定值</option></select></td>
       <td><input type="number" data-f="from" value="${esc(b.from)}"></td>
       <td><input type="number" data-f="to" value="${esc(b.to)}"></td>
-      <td><input type="number" step="0.1" data-f="u" value="${esc(b.u)}"></td>
-      <td><input type="number" step="0.1" data-f="l" value="${esc(b.l)}"></td>
-      <td><button class="rb split" title="把這一段從中間分成兩段">分割</button><button class="rb del" title="刪除這一段">刪除</button></td></tr>`).join('')
-      || `<tr><td colspan="6" class="note">目前沒有頻段，按「＋」新增。</td></tr>`;
+      <td><span class="bpre">${ab ? '' : refName + ' +'}</span><input type="number" step="0.1" data-f="u" value="${esc(b.u)}" placeholder="${ab ? '上限值' : '寬度'}"></td>
+      <td><span class="bpre">${ab ? '' : refName + ' −'}</span><input type="number" step="0.1" data-f="l" value="${esc(b.l)}" placeholder="${ab ? '下限值' : '寬度'}"></td>
+      <td><button class="rb split" title="把這一段從中間分成兩段">分割</button><button class="rb del" title="刪除這一段">刪除</button></td></tr>`; }).join('')
+      || `<tr><td colspan="7" class="note">目前沒有頻段，按「＋」新增。</td></tr>`;
     $('#bandN').value = cfg.bands.length;
   };
   draw();
   let lrT;
   const liveRefresh = () => { if (!cfg.bandActive) return; clearTimeout(lrT); lrT = setTimeout(() => refreshItem(it), 400); };
+  body.addEventListener('change', e => {
+    const sel = e.target.closest('select[data-f="mode"]'); if (!sel) return;
+    const b = cfg.bands[+sel.closest('tr').dataset.i];
+    b.mode = sel.value;
+    if (b.mode === 'abs') { b.u = ''; b.l = ''; }                 // 寬度和絕對值意義不同，切換時清空
+    else { b.u = 3; b.l = it.oneSided ? '' : 3; }
+    saveCfg(); draw(); liveRefresh();
+  });
   body.addEventListener('input', e => {
-    const inp = e.target.closest('input[data-f]'); if (!inp) return;
+    const inp = e.target.closest('input[data-f]'); if (!inp) return;   // 方式選單在 change 處理
     const i = +inp.closest('tr').dataset.i;
     cfg.bands[i][inp.dataset.f] = inp.value.trim() === '' ? '' : +inp.value;
     saveCfg(); liveRefresh();
@@ -1012,13 +1065,13 @@ function bindBands(it) {
   const addBand = () => {
     if (cfg.bands.length >= 26) return;
     const last = cfg.bands[cfg.bands.length - 1];
-    if (last && +last.to < xmax) cfg.bands.push({ from: +last.to, to: xmax, u: last.u, l: last.l });
+    if (last && +last.to < xmax) cfg.bands.push({ from: +last.to, to: xmax, u: last.u, l: last.l, mode: last.mode });
     else if (last) {                       // 最後一段已到最高頻：把最後一段分成兩段
       const lo = Math.min(+last.from, +last.to), hi = Math.max(+last.from, +last.to);
       const gm = Math.sqrt(Math.max(lo, 1e-6) * Math.max(hi, 1e-6));
       let mid = it.xs.filter(x => x > lo && x < hi).sort((a, c) => Math.abs(Math.log(a / gm)) - Math.abs(Math.log(c / gm)))[0];
       if (mid == null) mid = Math.round(gm);
-      last.to = mid; cfg.bands.push({ from: mid, to: hi, u: last.u, l: last.l });
+      last.to = mid; cfg.bands.push({ from: mid, to: hi, u: last.u, l: last.l, mode: last.mode });
     } else cfg.bands.push({ from: xmin, to: xmax, u: 3, l: it.oneSided ? '' : 3 });
   };
   $('#bandAdd').onclick = () => { addBand(); saveCfg(); draw(); liveRefresh(); };
@@ -1031,13 +1084,15 @@ function bindBands(it) {
     saveCfg(); draw(); liveRefresh();
   };
   const ref = $('#bandRef'); ref.value = cfg.bandRef || 'mean';
-  ref.onchange = () => { cfg.bandRef = ref.value; saveCfg(); liveRefresh(); };
+  ref.onchange = () => { cfg.bandRef = ref.value; saveCfg(); draw(); liveRefresh(); };
   const same = S.items.filter(o => o.kind === 'curve' && o.yUnit === it.yUnit);
   $('#bandTarget').innerHTML = `<option value="self">本測項</option>` +
     (same.length > 1 ? `<option value="unit">單位相同的曲線測項（${same.map(o => esc(o.name)).join(window.I18N && I18N.isEn ? ', ' : '、')}）</option>` : '');
   $('#bandApply').onclick = () => {
     const bands = bandList(cfg);
     if (!bands.length) { alertMsg('請至少設定一個頻段的起迄頻率'); return; }
+    const badAbs = bands.find(b => b.mode === 'abs' && Number.isFinite(b.u) && Number.isFinite(b.l) && b.u <= b.l);
+    if (badAbs) { alertMsg(`頻段 ${badAbs.letter} 的固定上限必須大於下限`); return; }
     const targets = $('#bandTarget').value === 'unit' ? same : [it];
     const offOutside = $('#bandOff').checked;
     let cleared = 0;
@@ -1104,9 +1159,10 @@ function renderYield(it, before) {
   // 檢查四捨五入對不良台數的影響，必要時建議小數位數
   const failAt = d => it.recs.filter(r => r.ys.some((v, j) => {
     const s = it.stats[j]; if (!s.on || !Number.isFinite(v)) return false;
-    const u = s.manU ? s.usl : roundTo(s.bandU ? s.bandUraw : s.autoUslRaw, d);
+    const ab = s.band && s.band.abs;
+    const u = s.manU || (s.bandU && ab) ? s.usl : roundTo(s.bandU ? s.bandUraw : s.autoUslRaw, d);
     const lRaw = s.bandL ? s.bandLraw : s.autoLslRaw;
-    const l = s.manL ? s.lsl : (s.lsl == null ? null : roundTo(lRaw, d));
+    const l = s.manL || (s.bandL && ab) ? s.lsl : (s.lsl == null ? null : roundTo(lRaw, d));
     return (Number.isFinite(u) && v > u) || (l != null && Number.isFinite(l) && v < l);
   })).length;
   const failRaw = failAt(null);
@@ -1149,6 +1205,7 @@ function renderDetail(it) {
   const autoUt = b => `${fmt(s.mean, 3)} + ${halfTxt} = ${rnd(s.autoUslRaw, s.autoUsl, b)}`;
   const autoLt = b => s.autoLsl == null ? '不適用（單邊）' : `${fmt(s.mean, 3)} − ${halfTxt} = ${rnd(s.autoLslRaw, s.autoLsl, b)}`;
   const bandTxt = (side) => { const b = s.band, w = side === 'u' ? b.u : b.l, v = side === 'u' ? s.usl : s.lsl, raw = side === 'u' ? s.bandUraw : s.bandLraw;
+    if (b.abs) return `<span style="color:var(--ok)">分段規則 ${b.letter}（固定值）：<b>${+v.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${side === 'u' ? autoUt(false) : autoLt(false)}</span>`;
     return `<span style="color:var(--ok)">分段規則 ${b.letter}：${b.ref} ${fmt(b.base, 3)} ${side === 'u' ? '+' : '−'} ${fmt(w, 2)} = ${rnd(raw, v, true)}</span> ${u}<br><span style="color:var(--muted)">自動計算值：${side === 'u' ? autoUt(false) : autoLt(false)}</span>`; };
   const uRow = s.bandU ? bandTxt('u') : s.manU ? `<span style="color:var(--accent)">手動設定 <b>${+s.usl.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${autoUt(false)}</span>` : `${autoUt(true)} ${u}`;
   const lRow = s.bandL ? bandTxt('l') : s.manL ? `<span style="color:var(--accent)">手動設定 <b>${+s.lsl.toFixed(4)}</b></span> ${u}<br><span style="color:var(--muted)">自動計算值：${autoLt(false)}</span>` : s.autoLsl == null ? autoLt(false) : `${autoLt(true)} ${u}`;
@@ -1211,8 +1268,9 @@ function renderTable(it) {
       const man = kind === 'usl' ? s.manU : s.manL;
       const band = kind === 'usl' ? s.bandU : s.bandL;
       const shown = band ? (kind === 'usl' ? s.usl : s.lsl) : (kind === 'usl' ? s.autoUsl : s.autoLsl);
+      const shownTxt = shown == null || !Number.isFinite(shown) ? '—' : band && s.band.abs ? String(+shown.toFixed(4)) : fmtL(shown);
       const val = man ? +(kind === 'usl' ? s.usl : s.lsl).toFixed(4) : '';
-      return `<td data-j="${j}"${cc(j)}><input class="lim${man ? ' man' : band ? ' band' : ''}" inputmode="decimal" data-lim="${kind}" data-j="${j}" value="${val}" placeholder="${shown == null || !Number.isFinite(shown) ? '—' : fmtL(shown)}" title="${man ? '手動（固定值）' : band ? '分段規則 ' + s.band.letter : '自動計算'}"></td>`;
+      return `<td data-j="${j}"${cc(j)}><input class="lim${man ? ' man' : band ? ' band' : ''}" inputmode="decimal" data-lim="${kind}" data-j="${j}" value="${val}" placeholder="${shownTxt}" title="${man ? '手動（固定值）' : band ? '分段規則 ' + s.band.letter + (s.band.abs ? '（固定值）' : '') : '自動計算'}"></td>`;
     }).join('')}</tr>`;
   h += limRow('上限 USL', 'usl');
   h += `<tr class="sum"><td class="stk c0"></td><td class="stk c1">平均 μ</td><td></td><td></td>${it.stats.map((s, j) => `<td data-j="${j}"${cc(j)}>${fmt(s.mean)}</td>`).join('')}</tr>`;
@@ -1220,14 +1278,29 @@ function renderTable(it) {
   h += `<tr class="sum"><td class="stk c0"></td><td class="stk c1">標準差 σ</td><td></td><td></td>${it.stats.map((s, j) => `<td data-j="${j}"${cc(j)}>${fmt(s.sd, 3)}</td>`).join('')}</tr>`;
   h += `<tr class="sum"><td class="stk c0"></td><td class="stk c1">超限台數</td><td colspan="2" class="hint">不良率 ${pct(it.failRate)}（${it.failUnits} / ${it.nUnits} 台）</td>${it.stats.map((s, j) => `<td data-j="${j}"${cc(j, s.on && s.failN ? 'f' : '')}>${s.on ? s.failN : ''}</td>`).join('')}</tr>`;
   h += `<tr class="sum"><td class="stk c0"></td><td class="stk c1">排除筆數</td><td></td><td></td>${it.stats.map((s, j) => `<td data-j="${j}"${cc(j)}>${s.out.size + s.unitEx.length}</td>`).join('')}</tr>`;
+  // 跟著圖表的「顯示正常樣本／顯示離群資料」一起隱藏列或離群值
+  const o = S.chartOpt[it.name] || { normal: true };
+  let hidRows = 0, hidPts = 0;
   it.recs.forEach((r, i) => {
+    if (r.flag ? !S.showOutlier : !o.normal) { hidRows++; return; }
     const outS = new Set(r.out), failS = new Set(r.fail);
     const st = r.flag ? `<td class="st-bad">問題（離群 ${r.out.length}）</td>` : (r.out.length || r.fail.length) ? `<td class="st-warn">${[r.out.length ? `離群 ${r.out.length}（未達門檻）` : '', r.fail.length ? `超限 ${r.fail.length}` : ''].filter(Boolean).join('、')}</td>` : `<td class="st-ok">OK</td>`;
     h += `<tr class="r ${r.sn === S.selSn ? 'sel' : ''}" data-sn="${esc(r.sn)}"><td class="stk c0">${i + 1}</td><td class="stk c1"><span class="sncol" style="--c:${snColor(r.sn)}"></span>${esc(r.sn)}${rtBadge(r)}</td>${st}<td style="text-align:left">${esc(r.time)}</td>`;
-    for (let j = 0; j < npts; j++) h += `<td data-j="${j}"${cc(j, outS.has(j) ? 'o' : failS.has(j) ? 'f' : '')}>${fmt(r.ys[j])}</td>`;
+    for (let j = 0; j < npts; j++) {
+      if (!S.showOutlier && it.on[j] && it.stats[j].out.has(i) && Number.isFinite(r.ys[j])) { hidPts++; h += `<td data-j="${j}"${cc(j, 'hid')} title="離群值（目前不顯示）"></td>`; continue; }
+      h += `<td data-j="${j}"${cc(j, outS.has(j) ? 'o' : failS.has(j) ? 'f' : '')}>${fmt(r.ys[j])}</td>`;
+    }
     h += `</tr>`;
   });
+  if (hidRows === it.recs.length) h += `<tr><td colspan="${4 + npts}" class="hint" style="text-align:left;padding:10px">所有序號都被隱藏了（請勾選圖表右上角的「顯示正常樣本」或「顯示離群資料」）</td></tr>`;
   h += `</tbody></table>`;
+  const tn = $('#tblNote');
+  if (tn) {
+    const parts = [];
+    if (hidRows) parts.push(`${hidRows} 台${!o.normal && S.showOutlier ? '正常樣本' : !o.normal ? '序號' : '問題序號'}`);
+    if (hidPts) parts.push(`其他序號的 ${hidPts} 個離群值（空白格）`);
+    tn.textContent = parts.length ? `表格已隱藏 ${parts.join('、')}，跟著圖表的顯示選項（統計列與計算不受影響）` : '';
+  }
   const wrap = $('#tbl'); wrap.innerHTML = h;
   const cfg = getCfg(it.name);
   wrap.querySelectorAll('th.fq').forEach(th => th.onclick = () => selectFreq(it, +th.dataset.j));
@@ -1284,6 +1357,8 @@ function renderTable(it) {
 }
 
 /* ===================== 圖表（SVG） ===================== */
+const CH_KEY = 'soundcheckTool.chartH';
+function chartHeight(isC) { const h = S.chartH[isC ? 'c' : 's']; return Number.isFinite(h) ? h : isC ? 420 : 340; }
 function niceTicks(a, b, n = 6) {
   const span = b - a; if (!(span > 0)) return [a];
   const step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0)), e = step0 / mag;
@@ -1299,20 +1374,21 @@ function drawChart(it) {
   el.querySelectorAll('svg').forEach(s => s.remove());
   const o = S.chartOpt[it.name];
   const isC = it.kind === 'curve', R = it.recs.length;
-  const W = Math.max(360, el.clientWidth), H = isC ? 420 : 340;
+  const W = Math.max(360, el.clientWidth), H = chartHeight(isC);
   const m = { l: 62, r: 44, t: 14, b: 46 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
   const xv = isC ? it.xs : it.recs.map((_, i) => i + 1);
-  const visible = r => r.flag || o.normal;
+  const visible = r => r.flag ? S.showOutlier : o.normal;
+  // 不顯示離群資料時：問題序號整條不畫，其他序號只拿掉離群的點
+  const shownYs = (r, i) => S.showOutlier ? r.ys : r.ys.map((v, j) => it.on[j] && it.stats[j] && it.stats[j].out.has(i) ? NaN : v);   // 未測試頻點不判定離群，照常顯示
+  const shown = it.recs.map((r, i) => visible(r) ? shownYs(r, i) : null);
 
-  let X, logScale = false;
-  if (isC && it.logX && xv.every(x => x > 0)) {
-    logScale = true;
-    const a = Math.log10(Math.min(...xv)), b = Math.log10(Math.max(...xv));
-    X = x => m.l + (Math.log10(x) - a) / ((b - a) || 1) * pw;
-  } else if (isC) {
-    const a = Math.min(...xv), b = Math.max(...xv);
-    X = x => m.l + (x - a) / ((b - a) || 1) * pw;
-  } else X = x => m.l + (x - 0.5) / (R || 1) * pw;
+  // x 軸用「資料座標」計算（對數軸取 log10），縮放時只改可視範圍 vx0～vx1
+  const logScale = isC && it.logX && xv.every(x => x > 0);
+  const tx = logScale ? x => Math.log10(x) : x => x;
+  const fx0 = isC ? tx(Math.min(...xv)) : 0.5, fx1 = isC ? tx(Math.max(...xv)) : R + 0.5;
+  const z = S.zoom[it.name] || null;
+  const vx0 = z ? z.x0 : fx0, vx1 = z ? z.x1 : fx1;
+  const X = x => m.l + (tx(x) - vx0) / ((vx1 - vx0) || 1) * pw;
 
   let lo = Infinity, hi = -Infinity;
   const acc = v => { if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } };
@@ -1320,12 +1396,15 @@ function drawChart(it) {
     it.stats.forEach(s => { if (s.on) { acc(s.usl); acc(s.lsl); acc(s.mean); } });
     const sp = (hi - lo) || Math.abs(hi) * 0.1 || 1; lo -= sp * 0.35; hi += sp * 0.35;
   } else {
-    it.recs.forEach(r => { if (visible(r)) r.ys.forEach(acc); });
+    shown.forEach(ys => { if (ys) ys.forEach(acc); });
     it.stats.forEach(s => { if (s.on) { acc(s.usl); acc(s.lsl); } });
     const sp = (hi - lo) || Math.abs(hi) * 0.1 || 1; lo -= sp * 0.06; hi += sp * 0.06;
   }
   if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+  const fy0 = lo, fy1 = hi;
+  if (z) { lo = z.y0; hi = z.y1; }
   const Y = v => m.t + (hi - v) / (hi - lo) * ph;
+  const inX = px => px >= m.l - 0.5 && px <= m.l + pw + 0.5, inY = py => py >= m.t - 0.5 && py <= m.t + ph + 0.5;
 
   let g = '';
   niceTicks(lo, hi, 6).forEach(t => {
@@ -1333,20 +1412,21 @@ function drawChart(it) {
     g += `<line class="grid" x1="${m.l}" x2="${m.l + pw}" y1="${y}" y2="${y}"/><text class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${fmtTick(t)}</text>`;
   });
   if (logScale) {
-    const a = Math.min(...xv), b = Math.max(...xv);
-    for (let d = 10 ** Math.floor(Math.log10(a)); d <= b; d *= 10) {
+    const a = 10 ** vx0, b = 10 ** vx1, all = vx1 - vx0 < 0.7;       // 放大到不到一個十倍頻時，每格都標
+    for (let d = 10 ** Math.floor(vx0); d <= b; d *= 10) {
       for (let k = 1; k <= 9; k++) {
         const x = d * k; if (x < a * 0.999 || x > b * 1.001) continue;
         const px = X(x), major = k === 1 || k === 2 || k === 5;
         g += `<line class="grid${major ? '' : ' minor'}" x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t + ph}"/>`;
-        if (major) g += `<text class="tick" x="${px}" y="${m.t + ph + 16}" text-anchor="middle">${fmtF(x)}</text>`;
+        if (major || all) g += `<text class="tick" x="${px}" y="${m.t + ph + 16}" text-anchor="middle">${fmtF(x)}</text>`;
       }
     }
   } else if (isC) {
-    niceTicks(Math.min(...xv), Math.max(...xv), 8).forEach(t => { const px = X(t); g += `<line class="grid" x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t + ph}"/><text class="tick" x="${px}" y="${m.t + ph + 16}" text-anchor="middle">${fmtF(t)}</text>`; });
+    niceTicks(vx0, vx1, 8).forEach(t => { const px = X(t); g += `<line class="grid" x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t + ph}"/><text class="tick" x="${px}" y="${m.t + ph + 16}" text-anchor="middle">${fmtF(t)}</text>`; });
   } else {
-    const step = Math.max(1, Math.ceil(R / 12));
-    for (let i = 1; i <= R; i += step) g += `<text class="tick" x="${X(i)}" y="${m.t + ph + 16}" text-anchor="middle">${i}</text>`;
+    const i0 = Math.max(1, Math.ceil(vx0)), i1 = Math.min(R, Math.floor(vx1));
+    const step = Math.max(1, Math.ceil((i1 - i0 + 1) / 12));
+    for (let i = i0; i <= i1; i += step) g += `<text class="tick" x="${X(i)}" y="${m.t + ph + 16}" text-anchor="middle">${i}</text>`;
   }
   g += `<line class="axis" x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}"/><line class="axis" x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + ph}"/>`;
   g += `<text class="albl" x="${m.l + pw / 2}" y="${H - 8}" text-anchor="middle">${isC ? `頻率（${esc(it.xUnit || 'Hz')}）` : '樣本（依測試時間排序）'}</text>`;
@@ -1364,8 +1444,8 @@ function drawChart(it) {
   let marks = '', lims = '';
   const selI = it.recs.findIndex(r => r.sn === S.selSn);
   if (isC) {
-    it.recs.forEach((r, i) => { if (!r.flag && o.normal) marks += `<path class="c n${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" d="${pathFor(r.ys)}"/>`; });
-    it.recs.forEach((r, i) => { if (r.flag) marks += `<path class="c b${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" d="${pathFor(r.ys)}"/>`; });
+    it.recs.forEach((r, i) => { if (!r.flag && shown[i]) marks += `<path class="c n${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" d="${pathFor(shown[i])}"/>`; });
+    it.recs.forEach((r, i) => { if (r.flag && shown[i]) marks += `<path class="c b${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" d="${pathFor(shown[i])}"/>`; });
     if (selI >= 0) it.recs[selI].older.forEach(h => { marks += `<path class="c old" style="--c:${snColor(h.sn)}" d="${pathFor(h.ys)}"/>`; });
     // 未測試頻點：灰色底
     let bands = '';
@@ -1380,23 +1460,23 @@ function drawChart(it) {
     lims += `<path class="mean" d="${pathFor(it.stats.map(s => s.mean))}"/>`;
     lims += `<path class="lim" d="${pathFor(uArr)}"/>`;
     lims += `<path class="lim" d="${pathFor(lArr)}"/>`;
-    const lastOk = arr => { for (let j = arr.length - 1; j >= 0; j--) if (Number.isFinite(arr[j])) return j; return -1; };
+    const lastOk = arr => { for (let j = arr.length - 1; j >= 0; j--) if (Number.isFinite(arr[j]) && inX(X(xv[j])) && inY(Y(arr[j]))) return j; return -1; };
     const ju = lastOk(uArr), jl = lastOk(lArr);
-    if (ju >= 0) g += `<text class="limlbl" x="${X(xv[ju]) + 5}" y="${Y(uArr[ju]) + 4}">USL</text>`;
-    if (jl >= 0) g += `<text class="limlbl" x="${X(xv[jl]) + 5}" y="${Y(lArr[jl]) + 4}">LSL</text>`;
+    if (ju >= 0) g += `<text class="limlbl" x="${Math.min(X(xv[ju]), m.l + pw) + 5}" y="${Y(uArr[ju]) + 4}">USL</text>`;
+    if (jl >= 0) g += `<text class="limlbl" x="${Math.min(X(xv[jl]), m.l + pw) + 5}" y="${Y(lArr[jl]) + 4}">LSL</text>`;
   } else {
     const s = it.stats[0];
     const hline = (v, cls) => Number.isFinite(v) ? `<line class="${cls}" x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}"/>` : '';
     lims += hline(s.mean, 'mean');
     if (s.on) {
       lims += hline(s.usl, 'lim') + (s.lsl == null ? '' : hline(s.lsl, 'lim'));
-      if (Number.isFinite(s.usl)) g += `<text class="limlbl" x="${m.l + pw + 5}" y="${Y(s.usl) + 4}">USL</text>`;
-      if (s.lsl != null && Number.isFinite(s.lsl)) g += `<text class="limlbl" x="${m.l + pw + 5}" y="${Y(s.lsl) + 4}">LSL</text>`;
+      if (Number.isFinite(s.usl) && inY(Y(s.usl))) g += `<text class="limlbl" x="${m.l + pw + 5}" y="${Y(s.usl) + 4}">USL</text>`;
+      if (s.lsl != null && Number.isFinite(s.lsl) && inY(Y(s.lsl))) g += `<text class="limlbl" x="${m.l + pw + 5}" y="${Y(s.lsl) + 4}">LSL</text>`;
     }
-    const rr = Math.max(3, Math.min(5, pw / R / 2.5));
-    it.recs.forEach((r, i) => { if (!r.flag && o.normal && Number.isFinite(r.ys[0])) marks += `<circle class="d n${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" cx="${X(i + 1)}" cy="${Y(r.ys[0])}" r="${rr}"/>`; });
+    const rr = Math.max(3, Math.min(7, pw / ((vx1 - vx0) || 1) / 2.5));
+    it.recs.forEach((r, i) => { if (!r.flag && shown[i] && Number.isFinite(shown[i][0])) marks += `<circle class="d n${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" cx="${X(i + 1)}" cy="${Y(r.ys[0])}" r="${rr}"/>`; });
     if (selI >= 0) it.recs[selI].older.forEach(h => { if (Number.isFinite(h.ys[0])) marks += `<circle class="d old" style="--c:${snColor(h.sn)}" cx="${X(selI + 1)}" cy="${Y(h.ys[0])}" r="${rr + 3}"/>`; });
-    it.recs.forEach((r, i) => { if (r.flag && Number.isFinite(r.ys[0])) marks += `<circle class="d b${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" cx="${X(i + 1)}" cy="${Y(r.ys[0])}" r="${rr + 1}"/>`; });
+    it.recs.forEach((r, i) => { if (r.flag && shown[i] && Number.isFinite(shown[i][0])) marks += `<circle class="d b${i === selI ? ' sel' : ''}" style="--c:${snColor(r.sn)}" data-i="${i}" cx="${X(i + 1)}" cy="${Y(r.ys[0])}" r="${rr + 1}"/>`; });
   }
   const cid = 'clp' + Math.random().toString(36).slice(2, 8);
   const svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
@@ -1424,9 +1504,9 @@ function drawChart(it) {
     let j = 0, i = -1;
     if (isC) {
       let best = Infinity; xv.forEach((x, k) => { const d = Math.abs(X(x) - px); if (d < best) { best = d; j = k; } });
-      let bd = Infinity; it.recs.forEach((r, k) => { if (!visible(r)) return; const v = r.ys[j]; if (!Number.isFinite(v)) return; const d = Math.abs(Y(v) - py); if (d < bd) { bd = d; i = k; } });
+      let bd = Infinity; it.recs.forEach((r, k) => { if (!shown[k]) return; const v = shown[k][j]; if (!Number.isFinite(v)) return; const d = Math.abs(Y(v) - py); if (d < bd) { bd = d; i = k; } });
     } else {
-      let bd = Infinity; it.recs.forEach((r, k) => { if (!visible(r)) return; const v = r.ys[0]; if (!Number.isFinite(v)) return; const d = Math.hypot(X(k + 1) - px, Y(v) - py); if (d < bd) { bd = d; i = k; } });
+      let bd = Infinity; it.recs.forEach((r, k) => { if (!shown[k]) return; const v = shown[k][0]; if (!Number.isFinite(v)) return; const d = Math.hypot(X(k + 1) - px, Y(v) - py); if (d < bd) { bd = d; i = k; } });
     }
     return { j, i, px, py };
   }
@@ -1444,7 +1524,7 @@ function drawChart(it) {
     const s = it.stats[j];
     const r = it.recs[i], v = r.ys[j];
     const state = !s.on ? '<span class="tag warn">未測試頻點</span>' : s.out.has(i) ? '<span class="tag bad">離群（不納入計算）</span>' : (Number.isFinite(s.usl) && (v > s.usl || (s.lsl != null && v < s.lsl))) ? '<span class="tag warn">超出上下限</span>' : '<span class="tag ok">正常</span>';
-    tip.innerHTML = `<span class="sncol" style="--c:${snColor(r.sn)}"></span><b>${esc(r.sn)}</b> ${state}<br>${isC ? `f = ${fmtF(xv[j])} Hz　` : ''}值 = <b>${fmt(v)}</b> ${esc(it.yUnit)}<br><span class="s">USL ${s.manU ? +s.usl.toFixed(4) : fmtL(s.usl)}　μ ${fmt(s.mean)}${s.lsl != null ? '　LSL ' + (s.manL ? +s.lsl.toFixed(4) : fmtL(s.lsl)) : ''}${s.manU || s.manL ? '（手動）' : ''}</span><br><span class="s">${esc(r.time)}</span>${r.tries > 1 ? `<br><span class="s">${S.p.latestOnly ? `重測：共 ${r.tries} 筆，這是最新一筆${S.selSn === r.sn ? '（較早的以虛線顯示）' : '（點選後以虛線顯示較早的）'}` : `重測：第 ${r.tryNo} / ${r.tries} 次`}</span>` : ''}`;
+    tip.innerHTML = `<span class="sncol" style="--c:${snColor(r.sn)}"></span><b>${esc(r.sn)}</b> ${state}<br>${isC ? `f = ${fmtF(xv[j])} Hz　` : ''}值 = <b>${fmt(v)}</b> ${esc(it.yUnit)}<br><span class="s">USL ${s.manU || (s.bandU && s.band.abs) ? +s.usl.toFixed(4) : fmtL(s.usl)}　μ ${fmt(s.mean)}${s.lsl != null ? '　LSL ' + (s.manL || (s.bandL && s.band.abs) ? +s.lsl.toFixed(4) : fmtL(s.lsl)) : ''}${s.manU || s.manL ? '（手動）' : ''}</span><br><span class="s">${esc(r.time)}</span>${r.tries > 1 ? `<br><span class="s">${S.p.latestOnly ? `重測：共 ${r.tries} 筆，這是最新一筆${S.selSn === r.sn ? '（較早的以虛線顯示）' : '（點選後以虛線顯示較早的）'}` : `重測：第 ${r.tryNo} / ${r.tries} 次`}</span>` : ''}`;
     tip.style.display = 'block';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(W - tw - 4, px + 14)) + 'px';
@@ -1465,7 +1545,73 @@ function drawChart(it) {
     if (tt < hb + 6) window.scrollBy({ top: tt - hb - 12, behavior: 'smooth' });
   };
   ov.addEventListener('mouseleave', () => { el.classList.remove('dim'); tip.style.display = 'none'; ptm.style.display = 'none'; xh.style.display = 'none'; if (hlEl) hlEl.classList.remove('hl'); hlEl = null; });
+  /* ---- 滑鼠縮放：滾輪縮放、拖曳平移、Shift＋拖曳框選放大、雙擊還原 ---- */
+  const rb = $('#cReset'); if (rb) rb.disabled = !z;
+  const hn = $('#hideNote');
+  if (hn) {
+    const hu = it.recs.filter(r => r.flag).length;
+    const hp = it.recs.reduce((c, r, i) => c + (r.flag ? 0 : it.stats.reduce((cc, st, j) => cc + (it.on[j] && st.out.has(i) && Number.isFinite(r.ys[j]) ? 1 : 0), 0)), 0);
+    hn.textContent = S.showOutlier || (!hu && !hp) ? '' : `圖上已隱藏 ${hu} 個問題序號${isC ? `、其他序號的 ${hp} 個離群點` : ''}（計算不受影響）`;
+  }
+  const toData = (px, py) => ({ x: vx0 + (px - m.l) / pw * (vx1 - vx0), y: hi - (py - m.t) / ph * (hi - lo) });
+  const setZoom = (x0, x1, y0, y1) => {
+    const fw = fx1 - fx0, fh = (fy1 - fy0) || 1;
+    if (x1 - x0 < fw * 0.004 || y1 - y0 < fh * 0.001) return;              // 放大上限
+    if (x1 - x0 >= fw * 0.999) { x0 = fx0; x1 = fx1; }                     // x 不超出資料範圍
+    else { if (x0 < fx0) { x1 += fx0 - x0; x0 = fx0; } if (x1 > fx1) { x0 -= x1 - fx1; x1 = fx1; } }
+    if (y1 - y0 >= fh * 0.999 && x0 === fx0 && x1 === fx1) { y0 = fy0; y1 = fy1; }
+    const full = x0 === fx0 && x1 === fx1 && y0 === fy0 && y1 === fy1;
+    S.zoom[it.name] = full ? null : { x0, x1, y0, y1 };
+    drawChart(it);
+  };
+  el._zoomBy = f => { const c = toData(m.l + pw / 2, m.t + ph / 2); setZoom(c.x - (c.x - vx0) * f, c.x + (vx1 - c.x) * f, c.y - (c.y - lo) * f, c.y + (hi - c.y) * f); };
+  ov.addEventListener('wheel', e => {
+    if (!S.wheelZoom) return;
+    e.preventDefault();
+    const dy = e.deltaY || e.deltaX; if (!dy) return;
+    const rc = svgEl.getBoundingClientRect(), d = toData(e.clientX - rc.left, e.clientY - rc.top), f = dy < 0 ? 0.8 : 1.25;
+    const onlyY = e.shiftKey, onlyX = e.altKey;
+    setZoom(onlyY ? vx0 : d.x - (d.x - vx0) * f, onlyY ? vx1 : d.x + (vx1 - d.x) * f,
+            onlyX ? lo : d.y - (d.y - lo) * f, onlyX ? hi : d.y + (hi - d.y) * f);
+  }, { passive: false });
+  ov.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const rc = svgEl.getBoundingClientRect();
+    const dr = { sx: e.clientX, sy: e.clientY, box: e.shiftKey, moved: false, v: { vx0, vx1, lo, hi }, raf: 0, next: null };
+    let zb = null;
+    const move = ev => {
+      const dx = ev.clientX - dr.sx, dy = ev.clientY - dr.sy;
+      if (!dr.moved && Math.hypot(dx, dy) < 4) return;
+      if (!dr.moved) { dr.moved = true; el._dragged = true; tip.style.display = 'none'; el.classList.add(dr.box ? 'boxing' : 'panning'); }
+      if (dr.box) {
+        if (!zb) { zb = document.createElement('div'); zb.className = 'zbox'; el.appendChild(zb); }
+        const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+        const x0 = cl(dr.sx - rc.left, m.l, m.l + pw), x1 = cl(ev.clientX - rc.left, m.l, m.l + pw);
+        const y0 = cl(dr.sy - rc.top, m.t, m.t + ph), y1 = cl(ev.clientY - rc.top, m.t, m.t + ph);
+        Object.assign(zb.style, { left: Math.min(x0, x1) + 'px', top: Math.min(y0, y1) + 'px', width: Math.abs(x1 - x0) + 'px', height: Math.abs(y1 - y0) + 'px' });
+        dr.box2 = { x0, x1, y0, y1 };
+      } else {
+        const kx = (dr.v.vx1 - dr.v.vx0) / pw, ky = (dr.v.hi - dr.v.lo) / ph;
+        dr.next = [dr.v.vx0 - dx * kx, dr.v.vx1 - dx * kx, dr.v.lo + dy * ky, dr.v.hi + dy * ky];
+        if (!dr.raf) dr.raf = requestAnimationFrame(() => { dr.raf = 0; setZoom(...dr.next); });
+      }
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      el.classList.remove('boxing', 'panning');
+      if (zb) zb.remove();
+      if (dr.box && dr.moved && dr.box2 && Math.abs(dr.box2.x1 - dr.box2.x0) > 6 && Math.abs(dr.box2.y1 - dr.box2.y0) > 6) {
+        const a = toData(Math.min(dr.box2.x0, dr.box2.x1), Math.max(dr.box2.y0, dr.box2.y1)), b = toData(Math.max(dr.box2.x0, dr.box2.x1), Math.min(dr.box2.y0, dr.box2.y1));
+        setZoom(a.x, b.x, a.y, b.y);
+      }
+      setTimeout(() => { el._dragged = false; }, 0);
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  });
+  ov.addEventListener('dblclick', () => { if (S.zoom[it.name]) { S.zoom[it.name] = null; drawChart(it); } });
   ov.addEventListener('click', () => {
+    if (el._dragged) return;
     if (!last || last.i < 0) return;
     if (isC) selectFreq(it, last.j);
     selectSn(it, it.recs[last.i].sn, true);
@@ -1642,7 +1788,7 @@ $('#inCfg').onchange = async e => {
     S.cfg = {};
     Object.entries(items).forEach(([k, c]) => {
       const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => Number.isFinite(+v)).map(([x, v]) => [x, +v]));
-      const bands = Array.isArray(c.bands) ? c.bands.map(b => ({ from: +b.from, to: +b.to, u: b.u === '' || b.u == null ? '' : +b.u, l: b.l === '' || b.l == null ? '' : +b.l })).filter(b => Number.isFinite(b.from) && Number.isFinite(b.to)) : [];
+      const bands = Array.isArray(c.bands) ? c.bands.map(b => ({ from: +b.from, to: +b.to, u: b.u === '' || b.u == null ? '' : +b.u, l: b.l === '' || b.l == null ? '' : +b.l, mode: b.mode === 'abs' ? 'abs' : 'rel' })).filter(b => Number.isFinite(b.from) && Number.isFinite(b.to)) : [];
       S.cfg[String(k)] = { off: Object.fromEntries(Object.keys(c.off || {}).map(x => [x, true])), usl: clean(c.usl), lsl: clean(c.lsl), bands, bandRef: c.bandRef === 'median' ? 'median' : 'mean', bandActive: !!c.bandActive };
       if (Number.isFinite(+c.dec) && c.dec !== null && c.dec !== '') S.cfg[String(k)].dec = Math.max(0, Math.min(4, Math.round(+c.dec)));
     });

@@ -284,6 +284,32 @@ I18N.add({
   "虛線圈 = 選取序號較早的測試（重測）": "Dashed ring = earlier tests of the selected unit (retest)",
   "重測序號數（同序號多份 log）": "Retested units (several logs per serial)",
 
+
+  /* 縮放 */
+  "滾輪縮放": "Wheel zoom",
+  "取消勾選後，滑鼠在圖上滾動會捲動頁面": "Untick to let the mouse wheel scroll the page over the chart",
+  "放大": "Zoom in",
+  "縮小": "Zoom out",
+  "重設縮放": "Reset zoom",
+  "回到完整範圍": "Back to the full range",
+  "拖曳調整圖表高度（雙擊還原）": "Drag to change the chart height (double-click to reset)",
+  "縮放：滾輪放大縮小（Shift＋滾輪只縮放 Y 軸、Alt＋滾輪只縮放 X 軸）；拖曳平移；Shift＋拖曳框選放大；雙擊還原。拖曳圖表下緣的橫條可調整圖表高度。": "Zoom: mouse wheel zooms in and out (Shift + wheel zooms the Y axis only, Alt + wheel the X axis only); drag to pan; Shift + drag to zoom into a box; double-click to reset. Drag the bar under the chart to change its height.",
+
+  "顯示離群資料": "Show outlier data",
+  "取消勾選後，問題序號的曲線和其他序號的離群點都不畫在圖上（上下限、不良率等計算不受影響）": "Untick to leave problem units' curves and other units' outlier points off the chart (limits, fail rates and other calculations are unaffected)",
+  "離群值（目前不顯示）": "Outlier value (hidden)",
+  "所有序號都被隱藏了（請勾選圖表右上角的「顯示正常樣本」或「顯示離群資料」）": "Every unit is hidden (tick \"Show normal units\" or \"Show outlier data\" at the top right of the chart)",
+  /* 分段：固定值 */
+  "方式": "Mode",
+  "基準 ± 寬度": "Reference ± width",
+  "固定值": "Fixed values",
+  "上限值": "Upper value",
+  "下限值": "Lower value",
+  "寬度": "Width",
+  "分段設定是規則：": "Bands are rules:",
+  "每次載入新的 log 都會重新套用（表格中以綠字顯示）。每一列是一個頻段，可選兩種方式：": " they are applied again every time new logs are loaded (shown in green in the table). Each row is a band, in one of two modes: ",
+  "（上限 = 基準 + 上寬，下限 = 基準 − 下寬，依每次的資料重算）或": " (upper = reference + upper width, lower = reference − lower width, recalculated from each load's data) or ",
+  "（上限、下限直接填數字，不計算也不四捨五入）。留空的那一邊用自動計算值。起迄頻率都包含在內；頻段重疊時以下面那一列為準。沒有落在任何頻段的頻點，上下限不會變動。": " (type the upper and lower limits directly; no calculation, no rounding). An empty side uses the automatic value. Start and end frequencies are inclusive; where bands overlap the lower row wins. Points outside every band keep their limits.",
   /* meta description */
   "選擇資料夾批次讀取 Soundcheck log，每個測項整理成表格與曲線圖，用中位數 / MAD 排除離群值後計算上下限，並列出有問題的序號。": "Batch-read Soundcheck logs from a folder, turn each test item into a table and curve chart, calculate limits after removing outliers with median / MAD, and list the problem units."
 });
@@ -368,6 +394,18 @@ I18N.rules([
   [/^重測：共 (\d+) 筆，這是最新一筆（較早的以虛線顯示）$/, "Retest: $1 tests, this is the latest (earlier ones dashed)"],
   [/^重測：共 (\d+) 筆，這是最新一筆（點選後以虛線顯示較早的）$/, "Retest: $1 tests, this is the latest (click to show earlier ones dashed)"],
   [/^重測：第 (\d+) \/ (\d+) 次$/, "Retest: test $1 of $2"],
+  [/^圖上已隱藏 (\d+) 個問題序號、其他序號的 (\d+) 個離群點（計算不受影響）$/, "Hidden on the chart: $1 problem units and $2 outlier points of other units (calculations unaffected)"],
+  [/^圖上已隱藏 (\d+) 個問題序號（計算不受影響）$/, "Hidden on the chart: $1 problem units (calculations unaffected)"],
+  [/^表格已隱藏 (.+)，跟著圖表的顯示選項（統計列與計算不受影響）$/, function (m, a) {
+    return "Hidden in the table, following the chart options: " + a.split("、").map(function (x) {
+      return x.replace(/^(\d+) 台問題序號$/, "$1 problem units").replace(/^(\d+) 台正常樣本$/, "$1 normal units").replace(/^(\d+) 台序號$/, "$1 units")
+              .replace(/^其他序號的 (\d+) 個離群值（空白格）$/, "$1 outlier values of other units (blank cells)");
+    }).join(", ") + " (summary rows and calculations unaffected)";
+  }],
+  [/^分段規則 ([A-Z])（固定值）：$/, "Band rule $1 (fixed): "],
+  [/^分段規則 ([A-Z])（固定值）$/, "Band rule $1 (fixed)"],
+  [/^頻段 ([A-Z]) 的固定上限必須大於下限$/, "Band $1: the fixed upper limit must be above the lower limit"],
+  [/^([μM]) \+$/, "$1 +"],
   /* 計算明細 */
   [/^⇒ 合格範圍 (.*)$/, "⇒ accepted range $1"],
   [/^(\d+) 筆：$/, "$1: "],
