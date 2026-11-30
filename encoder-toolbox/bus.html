@@ -464,9 +464,14 @@ let mapObj=null, mapLines={};
 async function drawMap(el, fromR, toR, gA, gB, lines=[]){
   try{ await loadLeaflet(); }catch(e){ el.remove(); return; }
   if(mapObj){ mapObj.remove(); mapObj=null; }
-  mapObj = L.map(el); mapLines={};
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19, attribution:"© OpenStreetMap"}).addTo(mapObj);
+  // 先算出要顯示的範圍，建立地圖時就設定好視野；Leaflet 必須先有視野才能加線條
   const pts=[];
+  for(const ln of lines) for(const leg of ln.legs) for(const p of leg.path) if(p[0]) pts.push([p[0],p[1]]);
+  if(!lines.length) [...gA,...gB].forEach(g=>pts.push([g.lat,g.lon]));
+  for(const r of [fromR,toR]) if(r && r.kind!=="stop") pts.push([r.anchors[0].lat, r.anchors[0].lon]);
+  mapObj = L.map(el); mapLines={};
+  if(pts.length) mapObj.fitBounds(pts,{padding:[30,30],maxZoom:17}); else mapObj.setView([25.04,121.5],12);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19, attribution:"© OpenStreetMap"}).addTo(mapObj);
   // 路線：從上車站到下車站，依停靠站連線；第二段（轉乘後）用虛線
   for(const ln of lines){
     const group=L.featureGroup().addTo(mapObj);
@@ -476,7 +481,6 @@ async function drawMap(el, fromR, toR, gA, gB, lines=[]){
         .bindPopup(`<b>${esc(leg.name)}</b> ${esc(leg.path[0][2])} → ${esc(leg.path[leg.path.length-1][2])}`);
       L.circleMarker(ll[0],{radius:5,color:ln.color,fillColor:"#fff",fillOpacity:1,weight:3}).addTo(group).bindTooltip(leg.name+" 上車："+leg.path[0][2]);
       L.circleMarker(ll[ll.length-1],{radius:5,color:ln.color,fillColor:ln.color,fillOpacity:1}).addTo(group).bindTooltip(leg.name+" 下車："+leg.path[leg.path.length-1][2]);
-      ll.forEach(p=>pts.push(p));
     });
     mapLines[ln.id]=group;
   }
@@ -484,13 +488,11 @@ async function drawMap(el, fromR, toR, gA, gB, lines=[]){
     const names=[...new Set([...g.routes.values()].map(r=>r.name))].sort((a,b)=>a.localeCompare(b,"zh-Hant",{numeric:true}));
     L.circleMarker([g.lat,g.lon],{radius:4,color,weight:2,fillColor:"#fff",fillOpacity:1}).addTo(mapObj)
       .bindPopup(`<b>${esc(g.name)}</b>（${Math.round(g.d)} 公尺）<br>${esc(names.join("、"))}`);
-    if(!lines.length) pts.push([g.lat,g.lon]);
   };
   gA.forEach(g=>stopMarker(g,"#0f7b6c")); gB.forEach(g=>stopMarker(g,"#b25e09"));
   const here=(r,color,txt)=>{ if(!r || r.kind==="stop") return; const a=r.anchors[0];
-    L.circleMarker([a.lat,a.lon],{radius:9,color,fillColor:color,fillOpacity:.9}).addTo(mapObj).bindPopup(esc(txt)); pts.push([a.lat,a.lon]); };
+    L.circleMarker([a.lat,a.lon],{radius:9,color,fillColor:color,fillOpacity:.9}).addTo(mapObj).bindPopup(esc(txt)); };
   here(fromR,"#0f7b6c","上車地點："+fromR.label); here(toR,"#b25e09","下車地點："+(toR?.label||""));
-  if(pts.length) mapObj.fitBounds(pts,{padding:[30,30],maxZoom:17});
 }
 let focused=null;
 function focusLine(id){
@@ -503,7 +505,7 @@ function focusLine(id){
     if(on && show) g.bringToFront();
   }
   const g = show ? mapLines[show] : null;
-  if(g) mapObj.fitBounds(g.getBounds(),{padding:[30,30],maxZoom:16});
+  if(g && g.getLayers().length && g.getBounds().isValid()) mapObj.fitBounds(g.getBounds(),{padding:[30,30],maxZoom:16});
   $("map").scrollIntoView({behavior:"smooth",block:"center"});
 }
 
@@ -746,7 +748,7 @@ async function runSearch(){
         renderRoutesFrom("從「"+fromName+"」可以搭的公車（步行 "+radius+" 公尺內）", routesFrom(A, datasets)) +
         renderNearby("「"+fromName+"」附近的公車站", gA, radius));
       if(added.length) out.insertAdjacentHTML("afterbegin", `<p class="hint">已自動加入 ${esc(added.join("、"))} 的公車資料。</p>`);
-      if(gA.length) drawMap($("map"), fromR, null, gA, []);
+      if(gA.length) drawMap($("map"), fromR, null, gA, []).catch(e=>{ console.error(e); $("map")?.remove(); });
       setStatus(tokenFailed ? "金鑰沒用上："+tokenFailed.why : "完成", !!tokenFailed);
       return;
     }
@@ -829,7 +831,8 @@ async function runSearch(){
       renderNearby("「"+fromName+"」附近 "+radius+" 公尺（綠色）", gA, radius) +
       renderNearby("「"+toName+"」附近 "+radius+" 公尺（橘色）", gB, radius));
     if($("map")){
-      await drawMap($("map"), fromR, toR, gA, gB, lines);
+      try{ await drawMap($("map"), fromR, toR, gA, gB, lines); }
+      catch(e){ console.error(e); $("map").outerHTML=`<p class="hint">地圖顯示失敗（${esc(e.message)}），路線結果不受影響。</p>`; }
       out.querySelectorAll("[data-map]").forEach(b=>b.onclick=()=>focusLine(b.dataset.map));
     }else out.querySelectorAll("[data-map]").forEach(b=>b.remove());
 
