@@ -154,6 +154,14 @@ window.CATALOG = [
         summary: "用表單編輯資料表、欄位和關係，右邊即時畫出 ER 圖；也能畫心智圖、記討論筆記。",
         tags: ["ER 圖", "心智圖", "Mermaid"],
         points: ["PK / FK / UK 與一對多、多對多關係", "滾輪縮放、空白鍵拖曳；下載 PNG / SVG / Mermaid", "存在瀏覽器，可匯出 / 匯入 JSON"]
+      },
+      {
+        id: "scenario-mapper",
+        name: "情境對照板",
+        href: "scenario-mapper.html",
+        summary: "用 Example Mapping 整理需求：故事、規則、例子、問題四種卡片，例子展開成 Given／When／Then，再轉成流程圖和測試骨架。",
+        tags: ["Example Mapping", "BDD", "Given / When / Then"],
+        points: ["樹狀清單編輯四種卡片，勾選追蹤完成進度", "故事轉成 BPMN 風格泳道流程圖，點例子標出它走的路", "匯出 Markdown 情境文件、pytest / Jest / xUnit / Gherkin 骨架、BPMN、JSON"]
       }
     ]
   },
@@ -305,6 +313,12 @@ window.CATALOG_EN = {
     summary: "Edit tables, columns and relationships in a form and watch the ER diagram draw itself; also mind maps and discussion notes.",
     tags: ["ER diagram", "Mind map", "Mermaid"],
     points: ["PK / FK / UK, one-to-many and many-to-many", "Wheel to zoom, Space to pan; download PNG / SVG / Mermaid", "Saved in the browser, export / import JSON"]
+  },
+  "dev/scenario-mapper": {
+    name: "Scenario Mapper (Chinese UI)",
+    summary: "Organise requirements with Example Mapping: story, rule, example and question cards; expand examples into Given / When / Then, then turn them into flowcharts and test skeletons. The interface is in Traditional Chinese.",
+    tags: ["Example Mapping", "BDD", "Given / When / Then"],
+    points: ["Tree editor for the four card types, with checkboxes to track progress", "Turn a story into a BPMN-style swimlane flowchart; click an example to trace its path", "Export Markdown scenarios, pytest / Jest / xUnit / Gherkin skeletons, BPMN and JSON"]
   },
   "learn": {
     name: "Learning",
