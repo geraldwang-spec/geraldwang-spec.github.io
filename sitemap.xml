@@ -2,21 +2,21 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://geraldwang-spec.github.io/encoder-toolbox/</loc>
-    <lastmod>2026-11-12</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=zh"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/"/>
   </url>
   <url>
     <loc>https://geraldwang-spec.github.io/encoder-toolbox/?lang=zh</loc>
-    <lastmod>2026-11-12</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=zh"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/"/>
   </url>
   <url>
     <loc>https://geraldwang-spec.github.io/encoder-toolbox/?lang=en</loc>
-    <lastmod>2026-11-12</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=zh"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/"/>
@@ -314,6 +314,27 @@
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/design-board.html?lang=zh"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/design-board.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/design-board.html"/>
+  </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html</loc>
+    <lastmod>2026-12-01</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html"/>
+  </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=zh</loc>
+    <lastmod>2026-12-01</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html"/>
+  </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=en</loc>
+    <lastmod>2026-12-01</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/scenario-mapper.html"/>
   </url>
   <url>
     <loc>https://geraldwang-spec.github.io/encoder-toolbox/epaper-architecture.html</loc>

@@ -25,6 +25,7 @@
 軟體設計（大項 `dev`）：
 
 - `design-board.html`：設計草稿板（用表單畫 ER 圖與心智圖，Mermaid 出圖；資料存在瀏覽器 localStorage，可匯出／匯入 JSON）
+- `scenario-mapper.html`：情境對照板（Example Mapping：故事 → 規則 → 例子／問題，例子展開成 Given／When／Then，可勾選完成；故事轉成泳道流程圖、匯出 Markdown 情境文件、測試骨架、BPMN、JSON；資料存在瀏覽器 localStorage。介面目前只有中文，沒有 `i18n/` 字典；存到 Google Drive 只在 claude.ai 上的版本能用）
 
 學習（大項 `learn`）：
 
