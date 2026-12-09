@@ -460,6 +460,7 @@ input.medit.root { text-align: center; }
           <button type="button" data-f="code" title="下載目前顯示的程式碼（.py 或 .cs）">下載程式碼</button>
         </div>
         <button id="gen-map" class="add" type="button" hidden title="依 ER 的欄位、型別和關係，為每張表產生幾筆假資料">產生假資料</button>
+        <button id="clear-map" class="danger" type="button" hidden title="清除所有資料表的範例資料（ER 不受影響）">清除資料</button>
         <div class="zoom">
           <button id="zout" type="button" aria-label="縮小">−</button>
           <span id="zoomv">符合</span>
@@ -982,6 +983,22 @@ input.medit.root { text-align: center; }
     });
   }
   wireGen($("gen-all")); wireGen($("gen-map"));
+  // 清除全部範例資料：按兩下才清，清完可以復原（ER 本身不動）
+  (function () {
+    var btn = $("clear-map"), label = btn.textContent, timer = null;
+    btn.addEventListener("click", function () {
+      if (!Object.keys(st.samples).length) { showBanner("目前沒有範例資料可以清除。", "好", function () {}, "關閉", function () {}); return; }
+      if (!btn.classList.contains("armed")) {
+        btn.classList.add("armed"); btn.textContent = "會清除全部範例資料，再按一次確認";
+        timer = setTimeout(function () { btn.classList.remove("armed"); btn.textContent = label; }, 3500);
+        return;
+      }
+      clearTimeout(timer); btn.classList.remove("armed"); btn.textContent = label;
+      var before = JSON.parse(JSON.stringify(st.samples));
+      st.samples = {}; expanded = {}; renderData(); changed();
+      showBanner("已清除全部範例資料，還沒儲存。", "好", function () {}, "復原", function () { st.samples = before; renderData(); changed(); });
+    });
+  })();
 
   // ================= 程式碼：ER ⇄ Python（SQLAlchemy 2.0）／C#（EF Core） =================
   function pascal(s) { return String(s || "").split(/[^A-Za-z0-9]+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + w.slice(1); }).join("") || "Unnamed"; }
@@ -2027,6 +2044,7 @@ input.medit.root { text-align: center; }
     b.setAttribute("aria-pressed", String(!formHidden));
     b.textContent = formHidden ? "顯示表單" : "隱藏表單";
     $("gen-map").hidden = tab !== "data";
+    $("clear-map").hidden = tab !== "data";
     $("vhint").innerHTML = HINTS[tab === "mind" ? (mstyle === "tree" ? "mind" : "mindradial") : tab === "data" ? "data" : erstyle === "map" ? "ermap" : erstyle === "code" ? "code" : "mermaid"]; // 固定字串，沒有使用者內容
     if (zoom === null) applyZoom();
   }
