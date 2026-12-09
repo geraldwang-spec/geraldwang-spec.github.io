@@ -520,6 +520,7 @@ input.medit.root { text-align: center; }
 <script id="app-js">
 (function () {
   "use strict";
+  function tr(s) { return window.I18N && I18N.t ? I18N.t(s) : s; } // textarea 的屬性 i18n.js 不會自動翻，這裡先翻好
   var TITLE = "設計草稿板";
   var RESET = ":root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}";
   var FONTS = "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&display=swap";
@@ -901,8 +902,15 @@ input.medit.root { text-align: center; }
   };
   var NAMES = { workspaces: ["示範工作區"], sites: ["台灣廠", "越南廠"], customers: ["客戶甲", "客戶乙"], projects: ["藍牙耳機", "安全帽對講"],
     parts: ["X100 成品", "主板", "按鍵板"], employees: ["王小明", "陳美玲", "林志豪"] };
+  if (window.I18N && I18N.isEn) { // 英文介面：假資料也用英文
+    DICT.passwd = ["(hash)"]; DICT.slot = ["Main board", "Key board", "LED board"]; DICT.title = ["Operator", "Repair tech", "Team lead"];
+    DICT.abnormal = ["No display on boot", "Bluetooth won't connect"]; DICT.action = ["Replace U12", "Resolder J3"];
+    DICT.from_status = ["", "WIP", "Repair"]; DICT.to_status = ["WIP", "Repair", "WIP"];
+    NAMES = { workspaces: ["Demo workspace"], sites: ["Taiwan plant", "Vietnam plant"], customers: ["Customer A", "Customer B"],
+      projects: ["BT earbuds", "Helmet intercom"], parts: ["X100 finished", "Main board", "Key board"], employees: ["Alice Wang", "Bob Chen", "Carol Lin"] };
+  }
   var COUNT = { 1: 1, 2: 2, 3: 3, 4: 3 }, COUNT_T = { parts: 3, stations: 3, part_bom: 2, unit_bindings: 2 };
-  var LETTERS = "甲乙丙丁戊";
+  var LETTERS = window.I18N && I18N.isEn ? "ABCDE" : "甲乙丙丁戊";
   function optsFromNote(note) {
     var head = String(note || "").split(/[；;，,（(]/)[0];
     if (head.indexOf("／") < 0) return null;
@@ -1552,7 +1560,33 @@ input.medit.root { text-align: center; }
 
   var CKEY = "design-board-codelang", codeLang = "py", codeDirty = false, codeBox = null, pendingPlan = null, codeRefresh = null;
   try { if (localStorage.getItem(CKEY) === "cs") codeLang = "cs"; } catch (e) {}
-  function codeGen() { return codeLang === "cs" ? genCSharp() : genPython(); }
+  var CODE_EN = [ // 英文介面：產生的程式碼註解也換成英文（使用者的說明不動）
+    ["資料表 model（由設計草稿板依 ER 產生）", "Table models (generated from the ER by the Design Sketchboard)"],
+    ["規則：", "Rules:"],
+    ["- 主鍵一律 BIGINT；外鍵不寫型別，從被參照的欄位推", "- Primary keys are always BIGINT; foreign keys omit the type and take it from the referenced column"],
+    ["- 外鍵一律 ON DELETE RESTRICT：有人指向的資料刪不掉，測試紀錄不會被連帶刪除", "- Foreign keys are always ON DELETE RESTRICT: referenced rows can't be deleted, so history is never cascaded away"],
+    ["- 時間一律 DATETIME(6)、存 UTC；伺服器端時間由資料庫用 UTC_TIMESTAMP(6) 寫入", "- Times are DATETIME(6) in UTC; server-side times are written by the database with UTC_TIMESTAMP(6)"],
+    ["- 列舉存成 VARCHAR＋CHECK，不用 MariaDB 原生 ENUM", "- Enums are stored as VARCHAR + CHECK, not native MariaDB ENUM"],
+    ["可以直接改，再按「套用到 ER」：表名看 __tablename__、欄位看 Mapped 那一行、外鍵看 fk(\"表.欄位\")", "Edit freely, then press “Apply to ER”: table names come from __tablename__, columns from the Mapped lines, foreign keys from fk(\"table.column\")"],
+    ["或 __table_args__ 的 ForeignKeyConstraint；類別 docstring＝表說明，欄位上一行或行尾的 # 註解＝欄位說明。", "or ForeignKeyConstraint in __table_args__; the class docstring is the table description, and a # comment above or after a column is its description."],
+    ["# 主鍵一律 BIGINT；SQLite 只有 INTEGER PRIMARY KEY 會自動編號，所以 SQLite 換成 Integer", "# Primary keys are BIGINT; SQLite only auto-numbers INTEGER PRIMARY KEY, so use Integer there"],
+    ["# 時間一律 DATETIME(6)：同一秒內的重測也能排序", "# DATETIME(6) everywhere: events within the same second still sort correctly"],
+    ["# 伺服器端時間由資料庫寫入；不用 NOW()，它跟著連線時區走", "# Server-side times come from the database; not NOW(), which follows the connection's time zone"],
+    ["# 統一外鍵寫法，避免哪天有人改成 CASCADE 把測試紀錄連帶刪掉", "# One way to write foreign keys, so nobody switches to CASCADE and wipes history"],
+    ["# 存成 VARCHAR＋CHECK：之後加狀態不用 ALTER 欄位；值由 Python 的 enum 把關", "# Stored as VARCHAR + CHECK: adding a value needs no ALTER; the Python enum guards the values"],
+    ["# 名稱以 Test 開頭，告訴 pytest 這不是測試類別", "# name starts with Test: tell pytest this is not a test class"],
+    [/# ⚠ (\w*) 標了 FK，但 ER 裡沒有指向哪張表的關係（在 ER 補上關係，這裡就會寫出 fk\(\.\.\.\)）/g, "# ⚠ $1 is marked FK but the ER has no relationship saying which table it points to (add one in the ER and fk(...) appears here)"],
+    ["// 由「設計草稿板」依 ER 產生（EF Core 8：資料註解＋OnModelCreating）。", "// Generated from the ER by the Design Sketchboard (EF Core 8: data annotations + OnModelCreating)."],
+    ["// 可以直接改，再按「套用到 ER」：表名看 [Table]、欄位看 [Column]、外鍵看導覽屬性上的 [ForeignKey(nameof(外鍵屬性))]；", "// Edit freely, then press “Apply to ER”: table names come from [Table], columns from [Column], foreign keys from [ForeignKey(nameof(FkProperty))] on navigation properties;"],
+    ["// /// <summary> 是說明（沒寫就保留原本的說明）。DbContext 那段不會讀回 ER。", "// /// <summary> is the description (left out = keep the existing one). The DbContext part is not read back into the ER."],
+    ["// 外鍵一律 RESTRICT：放最後，上面用 HasForeignKey 改過的外鍵也會套到", "// RESTRICT on every foreign key: done last, so the ones changed by HasForeignKey above are covered too"],
+    [/\/\/ ⚠ (\w*) 標了 FK，但 ER 裡沒有指向哪張表的關係/g, "// ⚠ $1 is marked FK but the ER has no relationship saying which table it points to"]
+  ];
+  function codeGen() {
+    var out = codeLang === "cs" ? genCSharp() : genPython();
+    if (window.I18N && I18N.isEn) CODE_EN.forEach(function (r) { out = typeof r[0] === "string" ? out.split(r[0]).join(r[1]) : out.replace(r[0], r[1]); });
+    return out;
+  }
   function codeMsg(lines, kind) {
     var m = codeBox.querySelector(".cmsg"); m.textContent = ""; m.className = "cmsg" + (kind ? " " + kind : "");
     if (!lines || !lines.length) { m.hidden = true; return; }
@@ -1584,12 +1618,12 @@ input.medit.root { text-align: center; }
     var copy = el("button", { type: "button", text: "複製" });
     var regen = el("button", { type: "button", title: "放棄程式碼的修改，依目前的 ER 重新產生", text: "重新產生" });
     var apply = el("button", { type: "button", "class": "primary capply", title: "把程式碼的修改寫回 ER（會先列出差異，再按一次才套用）", text: "套用到 ER" });
-    var ta = el("textarea", { "class": "ced", spellcheck: "false", wrap: "off", autocapitalize: "off", autocomplete: "off", "aria-label": "程式碼" });
+    var ta = el("textarea", { "class": "ced", spellcheck: "false", wrap: "off", autocapitalize: "off", autocomplete: "off", "aria-label": tr("程式碼") });
     var hl = el("pre", { "class": "chl", "aria-hidden": "true" }), gut = el("div", { "class": "cgut", "aria-hidden": "true" });
     codeBox = el("div", { "class": "codebox" }, [
       el("div", { "class": "cbar" }, [seg, el("span", { "class": "cstat" }), el("span", { "class": "cgap" }), copy, regen, apply]),
       el("div", { "class": "cmsg", hidden: "" }),
-      el("div", { "class": "cedwrap" }, [gut, el("div", { "class": "cedarea" }, [hl, ta])])
+      el("div", { "class": "cedwrap", "data-no-i18n": "" }, [gut, el("div", { "class": "cedarea" }, [hl, ta])])
     ]);
     var raf = 0;
     function sync() { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; gut.scrollTop = ta.scrollTop; }
@@ -1778,7 +1812,7 @@ input.medit.root { text-align: center; }
   }
   function defaultFileName() {
     var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
-    return "設計草稿板 " + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + p(d.getMinutes());
+    return (window.I18N && I18N.isEn ? "design-board " : "設計草稿板 ") + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + p(d.getMinutes());
   }
   function cleanName(raw) { // 去掉檔名不建議的字元，補上 .json
     var base = String(raw || "").replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\.json$/i, "").trim() || defaultFileName();
@@ -2033,7 +2067,7 @@ input.medit.root { text-align: center; }
       if (!t.name) { problems.push("有一張表還沒取名"); return; }
       if (!NAME_RE.test(t.name)) { problems.push("表名「" + t.name + "」只能用英文、數字、底線，且不能數字開頭"); return; }
       byId[t.id] = t.name;
-      if (t.note) lines.push("    %% " + t.name + "：" + q(t.note));
+      if (t.note) lines.push("    %% " + t.name + (window.I18N && I18N.isEn ? ": " : "：") + q(t.note));
       var rows = [];
       t.fields.forEach(function (f) {
         if (!f.name) return;
@@ -2526,10 +2560,10 @@ input.medit.root { text-align: center; }
     }
     var me = tableById(id); if (!me) return;
     var ttl = el("div", { "class": "ttl" }, [el("code", { text: me.name || "（未命名）" })]);
-    if (!editMode && me.note) ttl.appendChild(el("span", { "class": "dim", text: "　" + me.note }));
+    if (!editMode && me.note) ttl.appendChild(el("span", { "class": "dim", text: (window.I18N && I18N.isEn ? "  " : "　") + me.note }));
     info.appendChild(ttl);
     if (editMode) {
-      var tn = el("textarea", { "class": "inote", rows: "2", "aria-label": "表說明", placeholder: "這張表存什麼（中文）", value: me.note || "" });
+      var tn = el("textarea", { "class": "inote", rows: "2", "aria-label": tr("表說明"), placeholder: tr("這張表存什麼（中文）"), value: me.note || "" });
       tn.addEventListener("input", function () {
         me.note = tn.value; markDirty();
         var c = $("ec-" + me.id); if (c) { c.title = me.note; c.querySelector(".enote").textContent = shortNote(me.note); }
@@ -2538,7 +2572,7 @@ input.medit.root { text-align: center; }
       info.appendChild(el("label", { "class": "ilab" }, [el("span", { text: "表說明" }), tn]));
       var f = fieldById(me, selField);
       if (f) {
-        var fn = el("textarea", { "class": "inote", rows: "2", "aria-label": "欄位說明", placeholder: "這個欄位存什麼、有什麼限制", value: f.note || "" });
+        var fn = el("textarea", { "class": "inote", rows: "2", "aria-label": tr("欄位說明"), placeholder: tr("這個欄位存什麼、有什麼限制"), value: f.note || "" });
         fn.addEventListener("input", function () { f.note = fn.value; markDirty(); var r = $("er-" + f.id); if (r) r.title = f.note; });
         fn.addEventListener("change", function () { syncForms(); changed(); });
         info.appendChild(el("label", { "class": "ilab" }, [el("span", { text: "欄位 " + (f.name || "…") + " 的說明" }), fn]));
@@ -2566,7 +2600,7 @@ input.medit.root { text-align: center; }
       } else {
         li.appendChild(document.createTextNode(" " + (KIND_TXT[L.r.kind] || L.r.kind) + " "));
         li.appendChild(el("code", { text: L.B.name }));
-        li.appendChild(document.createTextNode((L.r.label ? "：" + L.r.label : "") + "　"));
+        li.appendChild(document.createTextNode((L.r.label ? (window.I18N && I18N.isEn ? ": " : "：") + L.r.label : "") + (window.I18N && I18N.isEn ? "  " : "　")));
         li.appendChild(el("span", { "class": "dim", text: note }));
       }
       rows.push(li);

@@ -310,7 +310,7 @@ window.CATALOG_EN = {
   },
   "dev/design-board": {
     name: "Design Sketchboard",
-    summary: "Edit tables, columns and relationships right on the diagram (a four-column data map, drag to create foreign keys); mind maps, sample data, and SQLAlchemy / EF Core model generation. New features are in Chinese only for now.",
+    summary: "Edit tables, columns and relationships right on the diagram (a four-column data map, drag to create foreign keys); mind maps, sample data, and SQLAlchemy / EF Core model generation.",
     tags: ["ER diagram", "Mind map", "SQLAlchemy", "EF Core"],
     points: ["Click a table to light up related ones; drag a column's dot onto another table to relate them", "Generate fake rows from the ER; matching foreign keys highlighted", "Python / C# models both ways; saved in the browser, save / open JSON"]
   },
