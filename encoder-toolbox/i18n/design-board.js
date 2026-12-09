@@ -268,7 +268,12 @@ I18N.add({
   "存成新的一份後，把舊的同名檔案移到 Google Drive 的垃圾桶（30 天內可以救回）": "Saves a new copy, then moves the old file with the same name to the Google Drive trash (recoverable for 30 days)",
   "另存一份同名的": "Save another copy with the same name",
   "覆蓋舊檔": "Replace old file",
-  "程式碼": "Code"
+  "程式碼": "Code",
+  "清除資料": "Clear data",
+  "清除所有資料表的範例資料（ER 不受影響）": "Clear the sample data of every table (the ER is not affected)",
+  "會清除全部範例資料，再按一次確認": "This clears all sample data — press again to confirm",
+  "目前沒有範例資料可以清除。": "There's no sample data to clear.",
+  "已清除全部範例資料，還沒儲存。": "Cleared all sample data, not saved yet."
 });
 I18N.rules([
   [/^刪除第 (\d+) 筆（按兩下）$/, "Delete row $1 (press twice)"],
