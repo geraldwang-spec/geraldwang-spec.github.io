@@ -151,9 +151,9 @@ window.CATALOG = [
         id: "design-board",
         name: "設計草稿板",
         href: "design-board.html",
-        summary: "用表單編輯資料表、欄位和關係，右邊即時畫出 ER 圖；也能畫心智圖、記討論筆記。",
-        tags: ["ER 圖", "心智圖", "Mermaid"],
-        points: ["PK / FK / UK 與一對多、多對多關係", "滾輪縮放、空白鍵拖曳；下載 PNG / SVG / Mermaid", "存在瀏覽器，可匯出 / 匯入 JSON"]
+        summary: "直接在圖上編輯資料表、欄位和關係（四欄資料地圖，拖線建外鍵）；心智圖、範例資料，還能產生 SQLAlchemy／EF Core model。",
+        tags: ["ER 圖", "心智圖", "SQLAlchemy", "EF Core"],
+        points: ["點表就亮起相關的表；拖欄位的 ● 到另一張表建立關係", "依 ER 產生假資料，相同號碼的外鍵標黃", "Python／C# model 雙向轉換；存在瀏覽器，可存成 / 開啟 JSON"]
       },
       {
         id: "scenario-mapper",
@@ -310,9 +310,9 @@ window.CATALOG_EN = {
   },
   "dev/design-board": {
     name: "Design Sketchboard",
-    summary: "Edit tables, columns and relationships in a form and watch the ER diagram draw itself; also mind maps and discussion notes.",
-    tags: ["ER diagram", "Mind map", "Mermaid"],
-    points: ["PK / FK / UK, one-to-many and many-to-many", "Wheel to zoom, Space to pan; download PNG / SVG / Mermaid", "Saved in the browser, export / import JSON"]
+    summary: "Edit tables, columns and relationships right on the diagram (a four-column data map, drag to create foreign keys); mind maps, sample data, and SQLAlchemy / EF Core model generation.",
+    tags: ["ER diagram", "Mind map", "SQLAlchemy", "EF Core"],
+    points: ["Click a table to light up related ones; drag a column's dot onto another table to relate them", "Generate fake rows from the ER; matching foreign keys highlighted", "Python / C# models both ways; saved in the browser, save / open JSON"]
   },
   "dev/scenario-mapper": {
     name: "Scenario Mapper (Chinese UI)",
