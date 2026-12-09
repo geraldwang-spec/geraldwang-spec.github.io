@@ -24,7 +24,7 @@
 
 軟體設計（大項 `dev`）：
 
-- `design-board.html`：設計草稿板（用表單畫 ER 圖與心智圖，Mermaid 出圖；資料存在瀏覽器 localStorage，可匯出／匯入 JSON）
+- `design-board.html`：設計草稿板（ER 圖預設是四欄「資料地圖」，可直接在圖上改表、欄位、型別、鍵，拖欄位的 ● 到另一張表建立關係，點表會亮起相關的表；也可切成 Mermaid 或「程式碼」：產生 SQLAlchemy 2.0／EF Core 8 model，改程式碼再套用回 ER；心智圖可在樹狀圖上直接編輯（Tab 子項目、Enter 同層）；「範例資料」分頁依 ER 產生假資料並可在圖上改值；Ctrl＋滾輪縮放、空白鍵拖曳；資料存在瀏覽器 localStorage，「檔案」選單可存成／開啟 JSON。從 claude.ai 版本轉出：claude.ai 版本另有存到 Google Drive，這裡沒有；新功能的英文翻譯還沒補進 `i18n/design-board.js`，英文介面下會顯示中文）
 - `scenario-mapper.html`：情境對照板（Example Mapping：故事 → 規則 → 例子／問題，例子展開成 Given／When／Then，可勾選完成；故事轉成泳道流程圖、匯出 Markdown 情境文件、測試骨架、BPMN、JSON；資料存在瀏覽器 localStorage。介面目前只有中文，沒有 `i18n/` 字典；存到 Google Drive 只在 claude.ai 上的版本能用）
 
 學習（大項 `learn`）：

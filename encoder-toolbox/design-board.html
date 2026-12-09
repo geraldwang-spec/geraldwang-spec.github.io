@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>設計草稿板</title>
-<meta name="description" content="用表單編輯資料表、欄位和關係，右邊即時畫出 ER 圖；也能畫心智圖、記討論筆記。">
+<meta name="description" content="直接在圖上編輯 ER 圖（四欄資料地圖、拖線建關係）、心智圖和範例資料；可產生 SQLAlchemy／EF Core model，改程式碼再套用回 ER。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <style id="page-css">
 /* Layout: header + tab bar (ER 圖 / 心智圖); left column = the active form editor plus shared notes; right = live diagram preview. Stacks on narrow screens. */
@@ -131,27 +131,229 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
 .seg button { border: none; border-radius: 0; padding: 3px 10px; font-size: 12.5px; color: var(--muted); background: transparent; }
 .seg button[aria-pressed="true"] { background: var(--soft); color: var(--ink); font-weight: 600; }
 .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.thead select.tzone { flex: 0 0 auto; font-size: 12.5px; }
 
+/* ER map view: four zone columns of table cards, SVG links behind; always on a dark canvas (user's choice), independent of page theme */
+.ersizer { position: relative; }
+.ermap {
+  --mz1: #7f9fdc; --mz2: #5cc0ac; --mz3: #b493e0; --mz4: #e4887f;
+  --mink: #e5e8ee; --mmuted: #9aa3b3; --mline: #2b323f; --mpaper: #191e27;
+  --mhl: #5c4a00; --mhl-ink: #ffe9a3; --mlink: #4a5563; --mlink-on: #e0b72a;
+  position: absolute; left: 0; top: 0; transform-origin: 0 0;
+  display: grid; grid-template-columns: repeat(4, 240px); gap: 44px; padding: 14px 40px 24px 14px;
+  color: var(--mink); font-family: var(--font-ui); background: #0f141b;
+}
+#view.mapdark { background: #0f141b; }
+.ermap svg.elinks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+.elinks path { fill: none; stroke: var(--mlink); stroke-width: 1.2; transition: stroke .15s, opacity .15s; }
+.elinks path.on { stroke: var(--mlink-on); stroke-width: 2.6; }
+.ermap.focus .elinks path:not(.on) { opacity: .18; }
+.ezone { position: relative; z-index: 1; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.ezone > h3 { margin: 0; font-size: 13px; font-weight: 700; display: flex; gap: 8px; align-items: baseline; padding: 4px 2px 3px; border-bottom: 3px solid var(--zc); }
+.ezone > h3 small { color: var(--mmuted); font-weight: 500; font-size: 11.5px; }
+.ezone[data-z="1"] { --zc: var(--mz1); } .ezone[data-z="2"] { --zc: var(--mz2); } .ezone[data-z="3"] { --zc: var(--mz3); } .ezone[data-z="4"] { --zc: var(--mz4); }
+.ecard { background: var(--mpaper); border: 1px solid var(--mline); border-left: 3px solid var(--zc); border-radius: 6px; padding: 7px 8px 8px; cursor: pointer; transition: opacity .15s, box-shadow .15s; min-width: 0; }
+.ecard .ehd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.ecard .ename { font-family: var(--font-code); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.ecard .enote { font-size: 11px; color: var(--mmuted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.erow { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) auto; gap: 4px; align-items: center; font-size: 11.5px; padding: 1px 3px; border-top: 1px dashed var(--mline); border-radius: 3px; }
+.erow .k { font-size: 9.5px; font-weight: 700; color: var(--mmuted); letter-spacing: .02em; }
+.erow .k.pk { color: var(--mz4); } .erow .k.fk { color: var(--mz1); } .erow .k.uk { color: var(--mz2); }
+.erow .n { font-family: var(--font-code); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.erow .t { font-family: var(--font-code); font-size: 10.5px; color: var(--mmuted); }
+.erow.hl { background: var(--mhl); color: var(--mhl-ink); }
+.erow.hl .n { font-weight: 600; }
+.ermap.focus .ecard:not(.on) { opacity: .3; }
+.ecard.on { box-shadow: 0 0 0 2px var(--zc); }
+.ecard.sel { box-shadow: 0 0 0 3px var(--zc), 0 4px 16px rgba(0,0,0,.5); }
+.erinfo { font-size: 13px; background: var(--field); border-radius: 6px; padding: 8px 10px; display: grid; gap: 4px; }
+.erinfo[hidden] { display: none; }
+.erinfo .ttl { font-weight: 700; }
+.erinfo .ttl code { font-family: var(--font-code); }
+.erinfo ul { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.erinfo code { font-family: var(--font-code); font-size: 12px; }
+.erinfo .dim { color: var(--muted); }
+
+/* 範例資料：左邊是一張表的格子編輯器，右邊地圖卡片顯示實際的值 */
+.dtools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dtools select { font-family: var(--font-code); min-width: 12em; }
+.dgrid { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+.dgrid table { border-collapse: collapse; font-size: 12.5px; }
+.dgrid th { position: sticky; top: 0; background: var(--soft); font-family: var(--font-code); font-weight: 600; text-align: left; padding: 5px 6px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.dgrid th small { display: block; font-family: var(--font-ui); font-weight: 500; font-size: 10.5px; color: var(--muted); }
+.dgrid th .kb { font-size: 10px; margin-right: 4px; color: var(--accent); }
+.dgrid td { padding: 3px 4px; border-bottom: 1px dashed var(--line); }
+.dgrid td input { width: 8.5em; font-family: var(--font-code); font-size: 12.5px; padding: 3px 6px; }
+.dgrid td input.fk { border-color: var(--accent); }
+.dgrid td input.miss { border-color: var(--err-ink); background: var(--err-bg); }
+.dgrid .empty { padding: 10px; }
+button.add.armed { color: var(--err-ink); background: var(--err-bg); border-style: solid; border-color: var(--err-ink); }
+.ermap.samples { grid-template-columns: repeat(4, 300px); }
+.ermap.samples .ecard table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11.5px; }
+.ermap.samples .ecard td { padding: 1px 4px; border-top: 1px dashed var(--mline); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ermap.samples .ecard td.f { font-family: var(--font-code); color: var(--mmuted); width: 38%; }
+.ermap.samples .ecard td.f .k { font-size: 9px; font-weight: 700; margin-right: 3px; }
+.ermap.samples .ecard td.f .k.pk { color: var(--mz4); } .ermap.samples .ecard td.f .k.fk { color: var(--mz1); }
+.ermap.samples .ecard td.v { font-family: var(--font-code); font-variant-numeric: tabular-nums; border-radius: 3px; }
+.ermap.samples .ecard td.v.nul { color: var(--mmuted); }
+.ermap.samples .ecard td.v { cursor: text; }
+.ermap.samples .ecard td.v:hover { box-shadow: inset 0 0 0 1px var(--mmuted); }
+.ermap.samples .ecard td.v.ghost { color: var(--mmuted); text-align: center; cursor: copy; }
+.ermap.samples .ecard td.v:has(input) { padding: 0; overflow: visible; }
+.ermap.samples .ecard input.cedit { width: 100%; box-sizing: border-box; font: inherit; font-family: var(--font-code); font-size: 11.5px; padding: 0 3px; border-radius: 3px; border: 1px solid var(--mlink-on); background: #0f141b; color: var(--mink); }
+.ermap.samples .ecard td.v.hl { background: var(--mhl); color: var(--mhl-ink); font-weight: 600; }
+.ermap.samples .ecard .nodata, .ermap.samples .ecard .more { color: var(--mmuted); font-size: 11px; margin: 3px 0 0; }
+
+/* 只有圖的版面 + 圖上編輯 */
+main.solo { grid-template-columns: minmax(0, 1fr); }
+main.solo #form-col { display: none; }
+main.solo #view { max-height: calc(100vh - 190px); min-height: 520px; }
+#extras.below { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+#toggle-form[aria-pressed="true"] { background: var(--soft); }
+.hint .dot { color: #c9a100; font-weight: 400; }
+.ezone > h3 .zadd { margin-left: auto; border: 1px dashed var(--mline); background: transparent; color: var(--mmuted); padding: 0 7px; font-size: 12px; line-height: 18px; border-radius: 4px; }
+.ezone > h3 .zadd:hover { color: var(--mink); border-color: var(--zc); }
+.ecard .grip { cursor: grab; color: var(--mmuted); font-size: 12px; user-select: none; }
+.ecard .tdel, .erow .fdel { visibility: hidden; border: none; background: transparent; color: var(--mmuted); padding: 0 3px; font-size: 10.5px; line-height: 1.2; border-radius: 3px; }
+.ecard:hover .tdel, .ecard.sel .tdel, .erow:hover .fdel { visibility: visible; }
+.ecard .tdel:hover, .erow .fdel:hover { color: var(--mz4); }
+.ecard .tdel.armed, .erow .fdel.armed, .ermap td.rdel.armed { visibility: visible; color: #fff; background: #b2453c; }
+.ermap.editable .erow { grid-template-columns: 2.6em minmax(0, 1fr) auto 2.6em; position: relative; }
+.ermap.editable .erow .fdel { justify-self: end; }
+.erow .k.none { color: var(--mline); }
+.ermap.editable .ename, .ermap.editable .erow .n, .ermap.editable .erow .t, .ermap.editable .erow .k { cursor: text; }
+.ermap.editable .ename:hover, .ermap.editable .erow .n:hover, .ermap.editable .erow .t:hover, .ermap.editable .erow .k:hover { text-decoration: underline dotted; }
+.ermap .ename.bad, .ermap .erow .n.bad { color: #f3a8a8; text-decoration: underline wavy #e4887f; }
+.erow .lnk { position: absolute; right: -14px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--mlink-on); opacity: 0; cursor: crosshair; z-index: 2; }
+.erow:hover .lnk, .ermap.linking .erow .lnk { opacity: .95; }
+.erow.fsel { box-shadow: inset 0 0 0 1px var(--mlink-on); }
+.ecard .addf { margin-top: 5px; width: 100%; border: 1px dashed var(--mline); background: transparent; color: var(--mmuted); font-size: 11px; padding: 1px 0; border-radius: 4px; }
+.ecard .addf:hover { color: var(--mink); border-color: var(--zc); }
+.ecard.dropbefore { box-shadow: 0 -4px 0 0 var(--mlink-on) !important; }
+.ezone.dropin { outline: 2px dashed var(--mlink-on); outline-offset: 4px; border-radius: 6px; }
+.ecard.dragging { opacity: .35; }
+.ecard.droptarget { box-shadow: 0 0 0 3px var(--mlink-on) !important; opacity: 1 !important; }
+.elinks path.temp { stroke: var(--mlink-on); stroke-width: 2; stroke-dasharray: 5 4; opacity: 1 !important; }
+.ermap .editing { overflow: visible !important; }
+.ermap .editing > .cedit { width: 100%; min-width: 6.5em; box-sizing: border-box; font: inherit; font-family: var(--font-code); font-size: 11.5px; padding: 0 3px; border: 1px solid var(--mlink-on); border-radius: 3px; background: #0f141b; color: var(--mink); }
+.ecard .ehd .ename.editing { flex: 1 1 auto; }
+.ermap.samples tr.rh td { border-top: none; }
+.ermap.samples td.rdel { color: var(--mmuted); text-align: center; font-size: 10px; cursor: pointer; }
+.ermap.samples td.rdel:hover { color: var(--mz4); }
+.ermap.samples .ecard button.more { background: transparent; border: none; color: var(--mlink-on); font-size: 11px; padding: 2px 0; }
+.ermap.samples .ecard.wide { width: max-content; min-width: 100%; position: relative; z-index: 3; box-shadow: 0 6px 22px rgba(0,0,0,.6); }
+.ermap.samples .ecard.wide table { table-layout: auto; width: auto; }
+.ermap.samples .ecard.wide td.v { max-width: 120px; min-width: 52px; }
+.ermap.samples .ecard.wide td.f { width: auto; }
+.erinfo .ilab { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.erinfo textarea.inote { width: 100%; min-height: 44px; resize: vertical; font-size: 12.5px; color: var(--ink); }
+.erinfo li { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.erinfo li select, .erinfo li input { font-size: 12px; padding: 2px 6px; }
+.erinfo li .x { padding: 0 6px; }
+
+/* 程式碼分頁 */
+#view.codemode { overflow: visible; max-height: none; background: transparent; }
+.codebox { display: grid; gap: 8px; }
+.cbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cbar .cgap { flex: 1 1 auto; }
+.cbar .cstat { font-size: 12px; color: var(--ok); }
+.cbar .cstat.dirty { color: var(--warn-ink); }
+.cbar button.armed, .seg button.armed { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-ink); }
+.cmsg { font-size: 12.5px; padding: 8px 10px; border-radius: 6px; background: var(--field); display: grid; gap: 2px; }
+.cmsg.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.cmsg.bad { background: var(--err-bg); color: var(--err-ink); }
+.cmsg.ok { color: var(--ok); }
+.cedwrap { display: grid; grid-template-columns: auto minmax(0, 1fr); height: min(72vh, 900px); min-height: 420px; resize: vertical; overflow: hidden; background: #0f141b; border: 1px solid #2b323f; border-radius: 6px; }
+.cgut { padding: 10px 10px 50px 12px; text-align: right; color: #5f6878; font: 12.5px/1.55 var(--font-code); white-space: pre; overflow: hidden; user-select: none; border-right: 1px solid #222a36; }
+.cedarea { position: relative; overflow: hidden; }
+.chl, textarea.ced { position: absolute; inset: 0; margin: 0; border: 0; box-sizing: border-box; padding: 10px 12px; font: 12.5px/1.55 var(--font-code); letter-spacing: 0; white-space: pre; tab-size: 4; }
+.chl { color: #e5e8ee; overflow: hidden; pointer-events: none; padding-bottom: 50px; padding-right: 50px; }
+textarea.ced { width: 100%; height: 100%; background: transparent; color: transparent; caret-color: #e5e8ee; resize: none; overflow: auto; outline: none; }
+textarea.ced::selection { background: rgba(138, 165, 242, .35); color: transparent; }
+.c-kw { color: #c792ea; } .c-str { color: #c3e88d; } .c-cm { color: #6f7a8c; font-style: italic; } .c-num { color: #f78c6c; } .c-ty { color: #82aaff; } .c-fn { color: #ffcb6b; }
+
+/* 心智圖：在圖上編輯 */
+.mwrap { position: relative; display: inline-block; }
+#view:focus { outline: none; }
+.mnode { cursor: pointer; }
+.mnode .mhit { fill: transparent; stroke: transparent; stroke-width: 2; }
+.mnode:hover .mhit { fill: rgba(127, 127, 127, .10); }
+.mnode.sel .mhit { stroke: var(--accent); fill: rgba(47, 85, 181, .10); }
+input.medit { position: absolute; z-index: 5; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); color: var(--ink); box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+input.medit.root { text-align: center; }
+
+/* 選單列＋檔案視窗（開啟／存檔） */
+.menubar { display: inline-flex; }
+.menu { position: relative; }
+.menutop { background: transparent; }
+.menutop[aria-expanded="true"] { background: var(--field); }
+.menupop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 50; min-width: 160px; padding: 4px; display: grid; gap: 1px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.menupop[hidden] { display: none; }
+.menuitem { text-align: left; border: none; background: none; padding: 7px 12px; border-radius: 5px; white-space: nowrap; }
+.menuitem:hover, .menuitem:focus-visible { background: var(--field); }
+.filedlg { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+.filedlg::backdrop { background: rgba(0,0,0,.4); }
+.filedlg[open] { display: flex; flex-direction: column; }
+.fd-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.fd-head h2 { margin: 0; font-size: 15px; }
+.fd-body { display: grid; grid-template-columns: 160px minmax(0, 1fr); min-height: 300px; flex: 1 1 auto; overflow: hidden; }
+.fd-places { border-right: 1px solid var(--line); padding: 8px; display: grid; align-content: start; gap: 4px; background: var(--bg); }
+.fd-place { text-align: left; border: none; background: none; padding: 8px 10px; }
+.fd-place[aria-pressed="true"] { background: var(--soft); font-weight: 600; }
+.fd-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 12px; overflow: hidden; }
+.fd-pathbar { display: flex; align-items: center; gap: 8px; }
+.fd-path { font-weight: 600; flex: 1 1 auto; }
+.fd-tools { display: inline-flex; gap: 4px; align-items: center; }
+.fd-tools[hidden], .fd-list[hidden], .fd-local[hidden], #fd-localopen[hidden], #fd-localsave[hidden], .fd-namerow[hidden], .fd-dup[hidden], .fd-msg[hidden] { display: none; }
+.fd-tools input { width: 180px; }
+.fd-list { border: 1px solid var(--line); border-radius: 8px; overflow: auto; flex: 1 1 auto; min-height: 220px; max-height: 46vh; }
+.fd-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 8px; width: 100%; padding: 7px 10px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: left; font-size: 13px; }
+.fd-row:hover { background: var(--field); border-color: var(--line); }
+.fd-row.picked { background: var(--soft); }
+.fd-headrow { cursor: default; font-weight: 600; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+.fd-headrow:hover { background: var(--bg); }
+.fd-fname { overflow-wrap: anywhere; font-family: var(--font-code); }
+.fd-time { color: var(--muted); font-size: 12px; }
+.fd-empty { padding: 14px; margin: 0; }
+.fd-empty.err { color: var(--err-ink); }
+.fd-local { display: grid; gap: 8px; }
+.fd-drop { border: 2px dashed var(--line); border-radius: 10px; padding: 24px; text-align: center; display: grid; gap: 8px; justify-items: center; }
+.fd-drop.over { border-color: var(--accent); background: var(--soft); }
+.fd-drop p { margin: 0; }
+.fd-pastebox textarea { width: 100%; font-family: var(--font-code); font-size: 12px; margin-top: 6px; }
+.fd-foot { border-top: 1px solid var(--line); padding: 10px 14px; display: grid; gap: 8px; }
+.fd-namerow { display: flex; align-items: center; gap: 8px; }
+.fd-namerow label { font-weight: 600; white-space: nowrap; }
+.fd-namerow input { flex: 1 1 auto; min-width: 0; }
+.fd-dup { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; }
+.fd-msg { margin: 0; font-size: 13px; color: var(--muted); }
+.fd-msg.err { color: var(--err-ink); }
+.fd-actions { display: flex; align-items: center; gap: 8px; }
+.fd-actions .spacer { flex: 1 1 auto; }
+@media (max-width: 560px) { .fd-body { grid-template-columns: 1fr; } .fd-places { grid-auto-flow: column; border-right: none; border-bottom: 1px solid var(--line); } .fd-row { grid-template-columns: 1fr; } }
 .backlink { display: inline-block; font-size: 13px; color: var(--muted); text-decoration: none; margin-bottom: 2px; }
 .backlink:hover { color: var(--accent); }
 </style>
-</head>
-<body>
-<script type="application/json" id="er-data">{"tables": [{"id": "t1", "name": "customers", "note": "客戶", "fields": [{"id": "a1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "a2", "name": "name", "type": "varchar", "key": "", "note": "客戶名稱"}, {"id": "a3", "name": "email", "type": "varchar", "key": "UK", "note": "聯絡信箱"}]}, {"id": "t2", "name": "orders", "note": "訂單：一張訂單屬於一個客戶", "fields": [{"id": "b1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "b2", "name": "customer_id", "type": "bigint", "key": "FK", "note": "哪個客戶"}, {"id": "b3", "name": "status", "type": "varchar", "key": "", "note": "草稿／已下單／已出貨"}, {"id": "b4", "name": "ordered_at", "type": "datetime", "key": "", "note": "下單時間（UTC）"}]}, {"id": "t3", "name": "products", "note": "產品", "fields": [{"id": "c1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "c2", "name": "sku", "type": "varchar", "key": "UK", "note": "料號"}, {"id": "c3", "name": "name", "type": "varchar", "key": "", "note": "品名"}, {"id": "c4", "name": "price", "type": "decimal", "key": "", "note": "單價"}]}, {"id": "t4", "name": "order_items", "note": "訂單明細：多對多的中間表", "fields": [{"id": "d1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "d2", "name": "order_id", "type": "bigint", "key": "FK", "note": "哪張訂單"}, {"id": "d3", "name": "product_id", "type": "bigint", "key": "FK", "note": "哪個產品；與 order_id 複合唯一"}, {"id": "d4", "name": "qty", "type": "int", "key": "", "note": "數量"}]}], "rels": [{"id": "r1", "a": "t1", "b": "t2", "kind": "||--o{", "label": "下單"}, {"id": "r2", "a": "t2", "b": "t4", "kind": "||--|{", "label": "包含"}, {"id": "r3", "a": "t3", "b": "t4", "kind": "||--o{", "label": "被訂購"}], "mind": {"id": "root", "text": "訂單系統", "children": [{"id": "m1", "text": "下單", "children": [{"id": "m11", "text": "選產品", "children": []}, {"id": "m12", "text": "確認數量", "children": []}]}, {"id": "m2", "text": "出貨", "children": [{"id": "m21", "text": "撿貨", "children": []}, {"id": "m22", "text": "物流單號", "children": []}]}, {"id": "m3", "text": "報表", "children": [{"id": "m31", "text": "每月營收", "children": []}]}]}, "notes": "【已決定】\n1. 訂單和產品是多對多，用 order_items 中間表。\n\n【待決定】\nQ1. 訂單取消要刪除，還是改狀態保留紀錄？\n", "savedAt": ""}</script>
+<script type="application/json" id="er-data">{"tables": [{"id": "t1", "name": "customers", "note": "客戶", "fields": [{"id": "a1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "a2", "name": "name", "type": "varchar", "key": "", "note": "客戶名稱"}, {"id": "a3", "name": "email", "type": "varchar", "key": "UK", "note": "聯絡信箱"}], "zone": 1}, {"id": "t2", "name": "orders", "note": "訂單：一張訂單屬於一個客戶", "fields": [{"id": "b1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "b2", "name": "customer_id", "type": "bigint", "key": "FK", "note": "哪個客戶"}, {"id": "b3", "name": "status", "type": "varchar", "key": "", "note": "草稿／已下單／已出貨"}, {"id": "b4", "name": "ordered_at", "type": "datetime", "key": "", "note": "下單時間（UTC）"}], "zone": 3}, {"id": "t3", "name": "products", "note": "產品", "fields": [{"id": "c1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "c2", "name": "sku", "type": "varchar", "key": "UK", "note": "料號"}, {"id": "c3", "name": "name", "type": "varchar", "key": "", "note": "品名"}, {"id": "c4", "name": "price", "type": "decimal", "key": "", "note": "單價"}], "zone": 2}, {"id": "t4", "name": "order_items", "note": "訂單明細：多對多的中間表", "fields": [{"id": "d1", "name": "id", "type": "bigint", "key": "PK", "note": ""}, {"id": "d2", "name": "order_id", "type": "bigint", "key": "FK", "note": "哪張訂單"}, {"id": "d3", "name": "product_id", "type": "bigint", "key": "FK", "note": "哪個產品；與 order_id 複合唯一"}, {"id": "d4", "name": "qty", "type": "int", "key": "", "note": "數量"}], "zone": 4}], "rels": [{"id": "r1", "a": "t1", "b": "t2", "kind": "||--o{", "label": "下單"}, {"id": "r2", "a": "t2", "b": "t4", "kind": "||--|{", "label": "包含"}, {"id": "r3", "a": "t3", "b": "t4", "kind": "||--o{", "label": "被訂購"}], "mind": {"id": "root", "text": "訂單系統", "children": [{"id": "m1", "text": "下單", "children": [{"id": "m11", "text": "選產品", "children": []}, {"id": "m12", "text": "確認數量", "children": []}]}, {"id": "m2", "text": "出貨", "children": [{"id": "m21", "text": "撿貨", "children": []}, {"id": "m22", "text": "物流單號", "children": []}]}, {"id": "m3", "text": "報表", "children": [{"id": "m31", "text": "每月營收", "children": []}]}]}, "notes": "【已決定】\n1. 訂單和產品是多對多，用 order_items 中間表。\n\n【待決定】\nQ1. 訂單取消要刪除，還是改狀態保留紀錄？\n", "savedAt": ""}</script>
 <template id="tpl">
 <div class="wrap">
   <header>
     <div>
       <a class="backlink" href="./#dev">← 回到工具站</a>
       <h1>設計草稿板</h1>
-      <p class="sub">用表單畫 ER 圖或心智圖，右邊即時出圖。資料存在這個瀏覽器裡；換電腦或備份請用「匯出／匯入」。</p>
+      <p class="sub">直接在圖上編輯 ER、心智圖和範例資料；需要大量輸入時可以打開表單。資料存在這個瀏覽器裡；換電腦或備份請用「檔案 → 存檔」存成 JSON。</p>
     </div>
     <div class="actions">
+      <nav class="menubar" aria-label="選單"><div class="menu">
+        <button id="menu-file" class="menutop" type="button" aria-haspopup="menu" aria-expanded="false">檔案 ▾</button>
+        <div id="menu-file-pop" class="menupop" role="menu" hidden>
+          <button id="mi-new" class="menuitem" role="menuitem" type="button">新建</button>
+          <button id="mi-open" class="menuitem" role="menuitem" type="button">開啟…</button>
+          <button id="mi-save" class="menuitem" role="menuitem" type="button">存檔…</button>
+        </div>
+      </div></nav>
+      <button id="toggle-form" type="button" aria-pressed="false" title="打開左邊的表單（大量輸入時比較快）">顯示表單</button>
       <span id="status" class="chip">載入中</span>
-      <button id="new" type="button" title="清空成空白草稿">新建</button>
-      <button id="export" type="button" title="下載成 JSON 檔備份">匯出</button>
-      <button id="import" type="button" title="讀入之前匯出的 JSON 檔">匯入</button>
-      <input id="import-file" type="file" accept="application/json,.json" hidden>
       <button id="save" class="primary" type="button" title="Ctrl / ⌘ + S">儲存</button>
     </div>
   </header>
@@ -163,9 +365,10 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
   <div class="tabs" role="tablist">
     <button id="tab-er" class="tab" type="button" role="tab" aria-selected="true" aria-controls="pane-er">ER 圖</button>
     <button id="tab-mind" class="tab" type="button" role="tab" aria-selected="false" aria-controls="pane-mind">心智圖</button>
+    <button id="tab-data" class="tab" type="button" role="tab" aria-selected="false" aria-controls="pane-data">範例資料</button>
   </div>
   <main>
-    <div class="col">
+    <div id="form-col" class="col">
       <div id="pane-er" class="pane" role="tabpanel">
         <section class="panel">
           <div class="panel-head">
@@ -208,6 +411,22 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
           <p class="hint">在項目裡按 <kbd>Enter</kbd> 新增同一層、<kbd>Tab</kbd> 變成上一項的子項目、<kbd>Shift</kbd>+<kbd>Tab</kbd> 往上一層、<kbd>↑</kbd><kbd>↓</kbd> 移動、空白時按 <kbd>Backspace</kbd> 刪除。中文可以直接打。</p>
         </section>
       </div>
+      <div id="pane-data" class="pane" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>範例資料</h2>
+            <button id="gen-all" class="add" type="button" title="依 ER 的欄位、型別和關係，為每張表產生幾筆假資料">依 ER 產生假資料</button>
+          </div>
+          <p class="hint">欄位跟著 ER 圖走（改了 ER，這裡也會跟著變）。外鍵欄位（藍框）填對方表的 id，右邊地圖點表時，相同號碼會一起標黃；填了對方表沒有的號碼會標紅。也可以直接在右邊地圖的格子上點一下修改：<kbd>Enter</kbd> 存、<kbd>Esc</kbd> 取消、<kbd>Tab</kbd> 跳到同一筆的下一個欄位；卡片右側的「＋」欄點下去就新增一筆。</p>
+          <div class="dtools">
+            <select id="data-table" aria-label="要編輯哪張表"></select>
+            <button id="add-row" class="add" type="button">＋ 新增一筆</button>
+            <button id="clear-table" class="danger" type="button">清空這張表</button>
+          </div>
+          <div id="data-grid" class="dgrid"></div>
+        </section>
+      </div>
+      <div id="extras" class="col">
       <section class="panel">
         <label class="cap" for="notes">討論筆記：卡住的地方、還沒決定的事</label>
         <textarea id="notes" placeholder="例如：送修回來的重測次數要不要歸零？我還沒決定，傾向…"></textarea>
@@ -219,11 +438,17 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
           <button id="copy" type="button">複製</button>
         </details>
       </section>
+      </div>
     </div>
     <section class="panel preview">
       <div class="panel-head">
         <span id="preview-cap" class="cap">預覽</span>
         <div class="tools">
+        <div id="erstyle" class="seg" role="group" aria-label="ER 圖樣式" hidden>
+          <button type="button" data-v="map" aria-pressed="true">資料地圖</button>
+          <button type="button" data-v="mermaid" aria-pressed="false">Mermaid</button>
+          <button type="button" data-v="code" aria-pressed="false" title="產生 Python／C# 的 model，也可以改程式碼再套用回 ER">程式碼</button>
+        </div>
         <div id="mstyle" class="seg" role="group" aria-label="心智圖樣式" hidden>
           <button type="button" data-v="tree" aria-pressed="true">樹狀</button>
           <button type="button" data-v="radial" aria-pressed="false">放射狀（Mermaid）</button>
@@ -231,8 +456,10 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
         <div id="dl" class="seg" role="group" aria-label="下載" hidden>
           <button type="button" data-f="png" title="圖片，適合貼到文件或簡報">下載 PNG</button>
           <button type="button" data-f="svg" title="向量圖，放大不會糊">SVG</button>
-          <button type="button" data-f="md" title="Mermaid 原始碼，GitHub 會直接畫成圖">Mermaid</button>
+          <button type="button" data-f="md" title="Mermaid 原始碼，GitHub 會直接畫成圖">下載 Mermaid</button>
+          <button type="button" data-f="code" title="下載目前顯示的程式碼（.py 或 .cs）">下載程式碼</button>
         </div>
+        <button id="gen-map" class="add" type="button" hidden title="依 ER 的欄位、型別和關係，為每張表產生幾筆假資料">產生假資料</button>
         <div class="zoom">
           <button id="zout" type="button" aria-label="縮小">−</button>
           <span id="zoomv">符合</span>
@@ -242,12 +469,51 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
         </div>
       </div>
       <p id="dlmsg" class="hint" hidden></p>
-      <p class="hint">在圖上滾動滑鼠滾輪可以放大／縮小（以滑鼠位置為中心）；按住 <kbd>空白鍵</kbd> 出現小手，再用滑鼠左鍵拖曳就能移動整張圖。</p>
+      <p id="vhint" class="hint"></p>
       <pre id="err" class="err" hidden></pre>
       <div id="view"><p class="empty">圖表元件載入中…</p></div>
+      <div id="erinfo" class="erinfo" hidden></div>
     </section>
   </main>
 </div>
+<dialog id="filedlg" class="filedlg" aria-labelledby="fd-title">
+  <div class="fd-head"><h2 id="fd-title">開啟</h2><button id="fd-close" class="x" type="button" aria-label="關閉視窗">✕</button></div>
+  <div class="fd-body">
+    <nav class="fd-places" aria-label="位置">
+      <button class="fd-place" data-place="drive" type="button">☁️ Google Drive</button>
+      <button class="fd-place" data-place="local" type="button">💻 這台電腦</button>
+    </nav>
+    <div class="fd-main">
+      <div class="fd-pathbar"><span id="fd-path" class="fd-path"></span>
+        <span id="fd-tools" class="fd-tools"><input id="fd-filter" type="search" placeholder="搜尋檔名" aria-label="搜尋檔名"><button id="fd-refresh" class="x" type="button" aria-label="重新整理" title="重新整理">↻</button></span></div>
+      <div id="fd-list" class="fd-list" role="listbox" aria-label="檔案"></div>
+      <div id="fd-local" class="fd-local" hidden>
+        <div id="fd-localopen">
+          <div id="fd-drop" class="fd-drop">
+            <p>把 .json 檔拖到這裡，或</p>
+            <button id="fd-pick" type="button">選擇檔案…</button>
+            <input id="fd-file" type="file" accept=".json,application/json" hidden>
+            <p id="fd-localname" class="hint"></p>
+          </div>
+          <details class="fd-pastebox"><summary>或貼上 JSON 內容</summary><textarea id="fd-paste" rows="5" aria-label="貼上 JSON"></textarea></details>
+        </div>
+        <div id="fd-localsave" class="fd-drop">
+          <p>按「存檔」會下載一個 .json 檔到這台電腦。</p>
+          <p class="hint">瀏覽器會先問你要不要下載；存到哪個資料夾由瀏覽器的下載設定決定。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="fd-foot">
+    <div id="fd-namerow" class="fd-namerow"><label for="fd-name">檔案名稱</label><input id="fd-name" spellcheck="false" autocomplete="off"><span class="hint">.json</span></div>
+    <div id="fd-dup" class="fd-dup" hidden><span id="fd-dupmsg"></span>
+      <button id="fd-overwrite" type="button" title="存成新的一份後，把舊的同名檔案移到 Google Drive 的垃圾桶（30 天內可以救回）">覆蓋舊檔</button>
+      <button id="fd-copy" type="button">另存一份同名的</button></div>
+    <p id="fd-msg" class="fd-msg" hidden></p>
+    <div class="fd-actions"><span id="fd-note" class="hint"></span><span class="spacer"></span>
+      <button id="fd-ok" class="primary" type="button">開啟</button><button id="fd-cancel" type="button">取消</button></div>
+  </div>
+</dialog>
 </template>
 <div id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
@@ -280,7 +546,11 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
   function emptyMind() { return { id: "root", text: "", children: [] }; }
   function norm(o) {
     o = o || {};
-    return { tables: o.tables || [], rels: o.rels || [], mind: o.mind || emptyMind(), notes: o.notes || "" };
+    // samples：{ 表id: [ { 欄位id: 值 } ] }，用 id 當 key，改表名／欄位名也不會掉資料；已刪掉的表、空的表不存
+    var ids = {}, sm = {}, src = o.samples || {};
+    (o.tables || []).forEach(function (t) { ids[t.id] = 1; });
+    Object.keys(src).forEach(function (k) { if (ids[k] && src[k] && src[k].length) sm[k] = src[k]; });
+    return { tables: o.tables || [], rels: o.rels || [], mind: o.mind || emptyMind(), notes: o.notes || "", samples: sm };
   }
   function clone(o) { return JSON.parse(JSON.stringify(norm(o))); }
   function key(o) { return JSON.stringify(norm(o)); }
@@ -288,7 +558,7 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
 
   var saved;
   try { saved = JSON.parse($("er-data").textContent); } catch (e) { saved = {}; }
-  // 英文介面時，內建範例改用英文版（i18n/design-board.js）；匯出的獨立檔沒有 I18N，不受影響
+  // 英文介面時，內建範例改用英文版（i18n/design-board.js）
   if (!saved.savedAt && window.I18N && I18N.isEn && window.DESIGN_BOARD_SEED_EN) saved = JSON.parse(JSON.stringify(window.DESIGN_BOARD_SEED_EN));
   var savedAt = saved.savedAt || "";
   try { var ls = JSON.parse(localStorage.getItem(LKEY) || "null"); if (ls && ls.tables) { saved = ls; savedAt = ls.savedAt || ""; } } catch (e) {}
@@ -297,7 +567,7 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
 
   var art = null, readOnly = false, saving = false;
   var tab = "er";
-  try { if (localStorage.getItem(TKEY) === "mind") tab = "mind"; } catch (e) {}
+  try { var t0 = localStorage.getItem(TKEY); if (t0 === "mind" || t0 === "data") tab = t0; } catch (e) {}
 
   // ---- per-viewer draft so unsaved edits survive a reload ----
   function readDraft() { try { return JSON.parse(localStorage.getItem(DKEY) || "null"); } catch (e) { return null; } }
@@ -316,7 +586,7 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
     st = clone(d);
     var useLatest = function () { st = clone(saved); clearDraft(); renderAll(); };
     if (d.base !== savedAt) {
-      showBanner("你有未儲存的草稿，但之後有新的儲存版本（可能是另一個分頁存的）。目前顯示的是你的草稿。", "保留我的草稿", function () {}, "改看最新版本", useLatest);
+      showBanner("你有未儲存的草稿，但之後有新的儲存版本（可能是 Claude 改的）。目前顯示的是你的草稿。", "保留我的草稿", function () {}, "改看最新版本", useLatest);
     } else {
       showBanner("已還原你上次未儲存的修改。", "好", function () {}, "放棄修改", useLatest);
     }
@@ -395,11 +665,21 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
         renderTables(); renderRels(); changed();
       });
       box.appendChild(el("div", { "class": "tcard" }, [
-        el("div", { "class": "thead" }, [name, note]),
+        el("div", { "class": "thead" }, [name, note, zoneSel(t)]),
         fields,
         el("div", { "class": "tfoot" }, [addF, delT])
       ]));
     });
+  }
+  // 資料地圖的分區：沒設定過的表依表名給預設值，新表放「發生什麼」
+  var ZONES = [[1, "誰", "人、帳號、組織"], [2, "什麼", "主檔、設定"], [3, "哪一個", "實體、項目"], [4, "發生什麼", "紀錄、事件"]];
+  var ZDEF = { login: 1, workspaces: 1, workspace_members: 1, sites: 1, customers: 2, projects: 2, parts: 2, part_bom: 2, stations: 2,
+    units: 3, unit_bindings: 3, employees: 3, operations: 3, test_records: 4, repairs: 4, unit_events: 4 };
+  function zoneOf(t) { return t.zone >= 1 && t.zone <= 4 ? t.zone : (ZDEF[t.name] || 4); }
+  function zoneSel(t) {
+    var s = selectEl(ZONES.map(function (z) { return [String(z[0]), "地圖：" + z[1]]; }), String(zoneOf(t)), { "class": "tzone", "aria-label": "資料地圖分區", title: "在資料地圖上放在哪一欄" });
+    s.addEventListener("change", function () { t.zone = Number(s.value); changed(); });
+    return s;
   }
   function tableOpts() {
     return [["", "選擇資料表"]].concat(st.tables.map(function (t) { return [t.id, t.name || "（未命名）"]; }));
@@ -531,24 +811,1219 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
   });
   $("add-branch").addEventListener("click", function () { addChild(st.mind); });
 
+  // ================= 範例資料 =================
+  var XKEY = "design-board-datatable", dataTable = null;
+  try { dataTable = localStorage.getItem(XKEY); } catch (e) {}
+  function tableById(id) { for (var i = 0; i < st.tables.length; i++) if (st.tables[i].id === id) return st.tables[i]; return null; }
+  function pkOf(t) { return t.fields.filter(function (f) { return isKey(f, "PK"); })[0] || null; }
+  function fkLink(t, f) { // 這個欄位是外鍵的話，回傳它指向的關係
+    var L = mapLinks().filter(function (x) { return x.B.id === t.id && x.fk && x.fk.id === f.id; })[0];
+    return L && L.pk ? L : null;
+  }
+
+  function renderData() {
+    var sel = $("data-table"), grid = $("data-grid");
+    sel.textContent = ""; grid.textContent = "";
+    if (!st.tables.length) { grid.appendChild(el("p", { "class": "empty", text: "先在「ER 圖」分頁建立資料表。" })); return; }
+    if (!tableById(dataTable)) dataTable = st.tables[0].id;
+    st.tables.forEach(function (t) {
+      var n = (st.samples[t.id] || []).length;
+      sel.appendChild(el("option", { value: t.id, text: (t.name || "（未命名）") + (n ? "（" + n + " 筆）" : "") }));
+    });
+    sel.value = dataTable;
+    var t = tableById(dataTable), rows = st.samples[t.id] || [];
+    var head = el("tr");
+    t.fields.forEach(function (f) {
+      var L = fkLink(t, f), kb = isKey(f, "PK") ? "PK" : isKey(f, "FK") ? "FK" : isKey(f, "UK") ? "UK" : "";
+      head.appendChild(el("th", { title: f.note || "" }, [el("span", { "class": "kb", text: kb }), document.createTextNode(f.name || "…"),
+        el("small", { text: L ? "→ " + L.A.name + "." + L.pk.name : f.type })]));
+    });
+    head.appendChild(el("th"));
+    var tb = el("table", null, [el("thead", null, [head])]), body = el("tbody");
+    rows.forEach(function (r, ri) {
+      var tr = el("tr");
+      t.fields.forEach(function (f) {
+        var L = fkLink(t, f), inp = el("input", { value: r[f.id] == null ? "" : String(r[f.id]), "aria-label": f.name + " 第 " + (ri + 1) + " 筆", spellcheck: "false" });
+        var check = function () {};
+        if (L) {
+          inp.classList.add("fk");
+          var vals = (st.samples[L.A.id] || []).map(function (p) { return sv(p[L.pk.id]); }).filter(Boolean);
+          var dlId = "dl-" + t.id + "-" + f.id;
+          if (!$(dlId)) { var dlist = el("datalist", { id: dlId }); vals.forEach(function (v) { dlist.appendChild(el("option", { value: v })); }); grid.appendChild(dlist); }
+          inp.setAttribute("list", dlId);
+          check = function () { var v = sv(inp.value); inp.classList.toggle("miss", !!v && vals.indexOf(v) < 0); inp.title = inp.classList.contains("miss") ? L.A.name + " 沒有 id＝" + v + " 的資料" : ""; };
+          check();
+        }
+        inp.addEventListener("input", function () { r[f.id] = inp.value; check(); changed(); });
+        tr.appendChild(el("td", null, [inp]));
+      });
+      var del = el("button", { type: "button", "class": "x", "aria-label": "刪除這筆", title: "刪除這筆", text: "✕" });
+      del.addEventListener("click", function () { rows.splice(ri, 1); if (!rows.length) delete st.samples[t.id]; renderData(); changed(); });
+      tr.appendChild(el("td", null, [del]));
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    grid.appendChild(tb);
+    if (!rows.length) grid.appendChild(el("p", { "class": "empty", text: "這張表還沒有資料。按「＋ 新增一筆」，或按上面的「依 ER 產生假資料」。" }));
+  }
+  $("data-table").addEventListener("change", function () {
+    dataTable = $("data-table").value;
+    try { localStorage.setItem(XKEY, dataTable); } catch (e) {}
+    renderData();
+  });
+  function addRow(t) {
+    var rows = st.samples[t.id] = st.samples[t.id] || [], r = {}, pk = pkOf(t);
+    if (pk) { // 主鍵自動接續：目前最大的數字 +1
+      var max = 0; rows.forEach(function (x) { var n = parseInt(x[pk.id], 10); if (n > max) max = n; });
+      r[pk.id] = String(max ? max + 1 : (st.tables.indexOf(t) + 1) * 100 + 1);
+    }
+    rows.push(r);
+    return rows.length - 1;
+  }
+  $("add-row").addEventListener("click", function () {
+    var t = tableById(dataTable); if (!t) return;
+    addRow(t); renderData(); changed();
+  });
+  armed($("clear-table"), "清空這張表", function () { delete st.samples[dataTable]; renderData(); changed(); });
+
+  // ---- 依 ER 產生假資料：父表先產生，外鍵從父表的 id 輪流挑 ----
+  var DICT = {
+    timezone: ["Asia/Taipei"], username: ["gerald", "amy", "bob"], mail: ["gerald@example.com", "amy@example.com", "bob@example.com"],
+    passwd: ["（雜湊）"], mail_ready: ["1"], mail_check_number: [""], station_name: ["ICT", "FCT", "組裝"], product_line: ["A1", "A2", "B1"],
+    fixture_id: ["FX-07", "FX-08", "FX-09"], slot: ["主板", "按鍵板", "燈板"], sn: ["B5501", "B5502", "P1001"], part_no: ["X100", "MB-01", "KB-01"],
+    project_code: ["X100", "Y200"], employee_no: ["E1023", "E1024", "E1025"], title: ["作業員", "維修員", "組長"],
+    error_code: ["E101", "E205"], defect_code: ["", "E101", ""], abnormal: ["開機無畫面", "藍牙連不上"], action: ["更換 U12", "重焊 J3"],
+    sw_version: ["v1.2.0"], allowed_sw_version: ["v1.2.0"], client_uuid: ["c1a2-0001", "c1a2-0002", "c1a2-0003"],
+    result: ["PASS", "FAIL", "PASS"], from_status: ["", "在製", "維修中"], to_status: ["在製", "維修中", "在製"],
+    test_data: ['{"v":3.31}', '{"v":2.98}', '{"v":3.30}'], detail: ['{}', '{"max_retry":3,"fail_count":3}', '{}'], bind_conf: ["{}"],
+    day_start: ["08:00"], seq: ["10", "20", "30"], qty: ["1"], max_retry: ["3"], config: ["1"], attempt_no: ["1", "2", "3"],
+    repair_round: ["0"], unbound_at: [""], role: ["owner", "editor", "viewer"]
+  };
+  var NAMES = { workspaces: ["示範工作區"], sites: ["台灣廠", "越南廠"], customers: ["客戶甲", "客戶乙"], projects: ["藍牙耳機", "安全帽對講"],
+    parts: ["X100 成品", "主板", "按鍵板"], employees: ["王小明", "陳美玲", "林志豪"] };
+  var COUNT = { 1: 1, 2: 2, 3: 3, 4: 3 }, COUNT_T = { parts: 3, stations: 3, part_bom: 2, unit_bindings: 2 };
+  var LETTERS = "甲乙丙丁戊";
+  function optsFromNote(note) {
+    var head = String(note || "").split(/[；;，,（(]/)[0];
+    if (head.indexOf("／") < 0) return null;
+    var o = head.split("／").map(function (s) { return s.replace(/[….]+$/, "").trim(); }).filter(Boolean);
+    return o.length >= 2 && o.every(function (s) { return s.length <= 14; }) ? o : null;
+  }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function fakeValue(t, f, r) {
+    var pick = function (a) { return a[r % a.length]; };
+    if (f.name === "name") return NAMES[t.name] ? pick(NAMES[t.name]) : (shortNote(t.note) || t.name) + LETTERS[r % LETTERS.length];
+    if (DICT[f.name]) return pick(DICT[f.name]);
+    var o = optsFromNote(f.note); if (o) return pick(o);
+    switch (f.type) {
+      case "datetime": return "2026-12-09 08:" + pad(Math.min(59, zoneOf(t) * 10 + r * 3));
+      case "date": return "2026-12-09";
+      case "time": return "08:00";
+      case "bool": return r % 2 ? "0" : "1";
+      case "int": case "bigint": return String(r + 1);
+      case "decimal": case "float": return String(1.5 * (r + 1));
+      case "json": return "{}";
+      default: return f.name + "-" + (r + 1);
+    }
+  }
+  function genSamples() {
+    var L = mapLinks(), order = [], done = {}, going = {};
+    (function () {
+      function visit(t) {
+        if (done[t.id] || going[t.id]) return; going[t.id] = 1;
+        L.forEach(function (x) { if (x.B === t && x.A !== t) visit(x.A); });
+        done[t.id] = 1; order.push(t);
+      }
+      st.tables.forEach(visit);
+    })();
+    var out = {};
+    order.forEach(function (t) {
+      var n = COUNT_T[t.name] || COUNT[zoneOf(t)] || 3, pk = pkOf(t), base = (st.tables.indexOf(t) + 1) * 100, rows = [];
+      for (var r = 0; r < n; r++) {
+        var row = {}, perParent = {};
+        t.fields.forEach(function (f) {
+          if (pk && f.id === pk.id) { row[f.id] = String(base + r + 1); return; }
+          var link = L.filter(function (x) { return x.B === t && x.fk && x.fk.id === f.id && x.pk; })[0];
+          if (link) { // 同一列有兩個外鍵指向同一張表（例如 parent／child）時錯開，不要指到同一筆
+            var par = out[link.A.id] || [], k = perParent[link.A.id] = (perParent[link.A.id] || 0) + 1;
+            row[f.id] = par.length ? par[(r + k - 1) % par.length][link.pk.id] : "";
+            return;
+          }
+          row[f.id] = fakeValue(t, f, r);
+        });
+        // active_child_id 是生成欄位：沒拆下時＝child_unit_id
+        var ac = t.fields.filter(function (f) { return f.name === "active_child_id"; })[0], ch = t.fields.filter(function (f) { return f.name === "child_unit_id"; })[0];
+        if (ac && ch) row[ac.id] = row[ch.id];
+        rows.push(row);
+      }
+      out[t.id] = rows;
+    });
+    st.samples = out;
+  }
+  function wireGen(btn) {
+    var label = btn.textContent, timer = null;
+    btn.addEventListener("click", function () {
+      var has = Object.keys(st.samples).length > 0;
+      if (has && !btn.classList.contains("armed")) { // 已經有資料：再按一次才覆蓋
+        btn.classList.add("armed"); btn.textContent = "會覆蓋全部範例資料，再按一次確認";
+        timer = setTimeout(function () { btn.classList.remove("armed"); btn.textContent = label; }, 3500);
+        return;
+      }
+      clearTimeout(timer); btn.classList.remove("armed"); btn.textContent = label;
+      genSamples(); renderData(); changed();
+    });
+  }
+  wireGen($("gen-all")); wireGen($("gen-map"));
+
+  // ================= 程式碼：ER ⇄ Python（SQLAlchemy 2.0）／C#（EF Core） =================
+  function pascal(s) { return String(s || "").split(/[^A-Za-z0-9]+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + w.slice(1); }).join("") || "Unnamed"; }
+  function snake(s) { return String(s || "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(); }
+  function className(t) { return pascal(singular(t.name || "unnamed")); }
+  function oneLine(s) { return String(s || "").replace(/\s*\n\s*/g, " ").trim(); }
+  function xmlEsc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function xmlUnesc(s) { return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
+  function fkMap() { var m = {}; mapLinks().forEach(function (L) { if (L.fk) m[L.fk.id] = L; }); return m; }
+  function dq(s) { return '"' + s + '"'; } // 加雙引號（q 這個名字 Mermaid 那段已經用了）
+  function splitCols(s) { return String(s).split(/[,，\s]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+
+  // ---- 從說明文字讀出 ER 欄位沒有的資訊：複合唯一、索引、複合外鍵、可為空、生成欄位、DB 預設值、列舉 ----
+  function tableExtras(t) {
+    var has = {}, uniques = {}, covered = {}, idx = {}, cfks = {};
+    t.fields.forEach(function (f) { has[f.name] = f; });
+    function addU(list, self) {
+      if (list.length < 2 || !list.every(function (c) { return has[c]; })) return;
+      uniques[list.join(",")] = list; if (self) covered[self] = true;
+    }
+    var texts = [t.note || ""].concat(t.fields.map(function (f) { return f.note || ""; })), m, re;
+    texts.forEach(function (s) {
+      re = /唯一(?:限制)?\s*(?:[A-Za-z_]\w*\s*)?\(([^)]*)\)/g; while ((m = re.exec(s))) addU(splitCols(m[1]));
+      re = /\(([^)]*)\)\s*唯一/g; while ((m = re.exec(s))) addU(splitCols(m[1]));
+    });
+    t.fields.forEach(function (f) {
+      var s = f.note || "";
+      if ((m = s.match(/與\s*\(([^)]*)\)\s*複合唯一/))) addU(splitCols(m[1]).concat([f.name]), f.name);
+      else if ((m = s.match(/與\s*([A-Za-z_]\w*)\s*複合唯一/))) addU([m[1], f.name], f.name);
+      re = /複合外鍵\s*\(([^)]*)\)\s*→\s*(\w+)\s*\(([^)]*)\)/g;
+      while ((m = re.exec(s))) {
+        var cols = splitCols(m[1]), ref = tableByName(m[2]), rcols = splitCols(m[3]);
+        if (!ref || cols.length !== rcols.length || !cols.every(function (c) { return has[c]; })) continue;
+        if (!rcols.every(function (c) { return ref.fields.some(function (x) { return x.name === c; }); })) continue;
+        cfks[cols.join(",")] = { cols: cols, ref: ref, refCols: rcols };
+      }
+    });
+    if ((m = (t.note || "").match(/索引\s*((?:\([^)]*\)\s*[、,，]?\s*)+)/))) {
+      re = /\(([^)]*)\)/g; var x;
+      while ((x = re.exec(m[1]))) { var c = splitCols(x[1]); if (c.length && c.every(function (y) { return has[y]; })) idx[c.join(",")] = c; }
+    }
+    var list = Object.keys(cfks).map(function (k) { return cfks[k]; });
+    // 走複合外鍵的欄位（例如 unit_id 跟著 workspace_id 一起指向 units）：欄位本身不再寫單欄外鍵
+    var rides = {};
+    list.forEach(function (c) { c.cols.forEach(function (col, i) { var pk = pkOf(c.ref); if (pk && c.refCols[i] === pk.name) rides[col] = c; }); });
+    return { uniques: Object.keys(uniques).map(function (k) { return uniques[k]; }), covered: covered,
+      indexes: Object.keys(idx).map(function (k) { return idx[k]; }), cfks: list, rides: rides };
+  }
+  function tableByName(n) { for (var i = 0; i < st.tables.length; i++) if (st.tables[i].name === n) return st.tables[i]; return null; }
+  function isNullable(f, link) {
+    var s = f.note || "";
+    if (/NOT\s+NULL/i.test(s)) return false;
+    if (/可\s*NULL|可為?空|可留空|選填|時填|NULL\s*[＝=]|可以是\s*NULL/i.test(s)) return true;
+    if (/生成欄位/.test(s)) return true;
+    return !!(link && /^\|o/.test(link.r.kind)); // 關係的「一」那邊可以是 0 → 外鍵可空
+  }
+  function computedExpr(f) { var m = (f.note || "").match(/生成欄位\s*(CASE[\s\S]*?END)/i); return m ? m[1].replace(/\s+/g, " ") : null; }
+  function dbNow(f) { return f.type === "datetime" && /DEFAULT\s+UTC_TIMESTAMP|DB 自動寫入/i.test(f.note || ""); } // 「UPDATE 時寫 UTC_TIMESTAMP」不算預設值
+  function intDefault(f) { var m = (f.type === "int" || f.type === "bigint") && (f.note || "").match(/DEFAULT\s+(-?\d+)/i); return m ? m[1] : null; }
+  function enumValues(f) { // 只有英文的選項才產生列舉；中文選項（例如 在製／維修中）先存字串
+    if (f.type !== "varchar" && f.type !== "enum") return null;
+    var o = optsFromNote(f.note);
+    return o && o.every(function (v) { return /^[A-Za-z][A-Za-z0-9_]*$/.test(v); }) ? o : null;
+  }
+  function enumName(t, f) {
+    var c = className(t), p = pascal(f.name), last = (c.match(/[A-Z][a-z0-9]*$/) || [""])[0];
+    if (last && p.indexOf(last) === 0 && p !== last) p = p.slice(last.length); // UnitEvent + EventType → UnitEventType
+    return c + p;
+  }
+  function strLen(f) {
+    var n = f.name;
+    if (/uuid/.test(n)) return 36;
+    if (/(^|_)sn$/.test(n)) return 64;
+    if (/timezone/.test(n)) return 64;
+    if (/(_no|_code|^code)$/.test(n)) return 50;
+    if (/(^|_)(name|title)$/.test(n)) return 100;
+    return f.type === "enum" ? 32 : 255;
+  }
+  function noteLine(f, indent, mark) { return indent + mark + " " + oneLine(f.note); }
+
+  // ---------------- Python：SQLAlchemy 2.0（Mapped／mapped_column） ----------------
+  var PYANN = { bigint: "int", int: "int", varchar: "str", text: "str", decimal: "Decimal", float: "float", bool: "bool",
+    datetime: "datetime", date: "date", time: "time", json: "dict[str, Any]", enum: "str" };
+  var SQLA2T = { BigIntPK: ["bigint"], BigInteger: ["bigint"], Integer: ["int"], String: ["varchar", "enum"], Text: ["text"], Numeric: ["decimal"],
+    Float: ["float"], Boolean: ["bool"], DateTime6: ["datetime"], DateTime: ["datetime"], Date: ["date"], Time: ["time"], JSON: ["json"],
+    Enum: ["enum", "varchar"], str_enum: ["varchar", "enum"] };
+  var ANN2T = { int: ["int", "bigint"], str: ["varchar", "text", "enum"], float: ["float"], bool: ["bool"], datetime: ["datetime"], date: ["date"],
+    time: ["time"], Decimal: ["decimal"], dict: ["json"], list: ["json"], Any: ["json"] };
+  var EXTERNAL_PY = {}; // repo 裡已經有的表：不重複定義
+
+  function genPython() {
+    var fk = fkMap(), use = {}, enums = [], body = [];
+    function u(n) { use[n] = 1; return n; }
+    st.tables.forEach(function (t) {
+      if (EXTERNAL_PY[t.name]) { body.push("", "", "# 外部表：" + t.name + "（定義在 " + EXTERNAL_PY[t.name] + "，這裡不重複定義）"); return; }
+      var ex = tableExtras(t), cls = className(t), lines = ["", "", "class " + cls + "(Base):"];
+      if (t.note) lines.push('    """' + oneLine(t.note).replace(/"""/g, '\\"\\"\\"') + '"""', "");
+      lines.push('    __tablename__ = "' + (t.name || "unnamed") + '"');
+      if (/^Test/.test(cls)) lines.push("    __test__ = False  # 名稱以 Test 開頭，告訴 pytest 這不是測試類別");
+      var targs = [];
+      ex.uniques.forEach(function (c) { targs.push(u("UniqueConstraint") + "(" + c.map(dq).join(", ") + ")"); });
+      ex.cfks.forEach(function (c) {
+        targs.push(u("ForeignKeyConstraint") + "([" + c.cols.map(dq).join(", ") + "], [" + c.refCols.map(function (x) { return dq(c.ref.name + "." + x); }).join(", ") + '], ondelete="RESTRICT")');
+      });
+      ex.indexes.forEach(function (c) { targs.push(u("Index") + '("ix_' + t.name + "_" + c.join("_") + '", ' + c.map(dq).join(", ") + ")"); });
+      if (targs.length) lines.push("    __table_args__ = (", targs.map(function (a) { return "        " + a + ","; }).join("\n"), "    )");
+      t.fields.forEach(function (f) {
+        var x = fk[f.id], ride = ex.rides[f.name], args = [], ann = PYANN[f.type] || "str", ev = enumValues(f);
+        if (isKey(f, "FK") && !x && !ride) lines.push("    # ⚠ " + f.name + " 標了 FK，但 ER 裡沒有指向哪張表的關係（在 ER 補上關係，這裡就會寫出 fk(...)）");
+        if (ev) {
+          var en = enumName(t, f); ann = en;
+          if (!enums.some(function (e) { return e.name === en; })) enums.push({ name: en, values: ev });
+          args.push("str_enum(" + en + ")");
+        } else if (isKey(f, "PK")) args.push(x && !ride ? 'fk("' + x.A.name + "." + (x.pk ? x.pk.name : "id") + '")' : "BigIntPK");
+        else if (x && !ride) args.push('fk("' + x.A.name + "." + (x.pk ? x.pk.name : "id") + '")'); // 外鍵不寫型別，從被參照的欄位推
+        else if (f.type === "bigint") args.push(u("BigInteger"));
+        else if (f.type === "varchar" || f.type === "enum") args.push(u("String") + "(" + strLen(f) + ")");
+        else if (f.type === "text") args.push(u("Text"));
+        else if (f.type === "decimal") { args.push(u("Numeric") + "(12, 4)"); use.Decimal = 1; }
+        else if (f.type === "datetime") args.push("DateTime6");
+        else if (f.type === "json") args.push(u("JSON"));
+        var ce = computedExpr(f); if (ce) args.push(u("Computed") + '("' + ce + '", persisted=True)');
+        if (isKey(f, "PK")) args.push("primary_key=True");
+        if (isKey(f, "UK") && !isKey(f, "PK") && !ex.covered[f.name]) args.push("unique=True");
+        if (dbNow(f)) args.push("server_default=UTC_NOW");
+        var dv = intDefault(f); if (dv != null) args.push("default=" + dv, "server_default=" + u("text") + '("' + dv + '")'); // 既有資料列 migration 時也補上
+        if (ann === "datetime" || ann === "date" || ann === "time") use[ann] = 1;
+        if (ann === "dict[str, Any]") use.Any = 1;
+        var type = ann + (isNullable(f, x) ? " | None" : "");
+        var line = "    " + (f.name || "unnamed") + ": Mapped[" + type + "]" + (args.length ? " = mapped_column(" + args.join(", ") + ")" : "");
+        if (f.note && oneLine(f.note).length > 40) { lines.push(noteLine(f, "    ", "#")); lines.push(line); } // 長說明放上一行
+        else lines.push(line + (f.note ? "  # " + oneLine(f.note) : ""));
+      });
+      body = body.concat(lines);
+    });
+    var dt = ["date", "datetime", "time"].filter(function (n) { return use[n]; });
+    var sqla = ["BigInteger", "DateTime", "Integer", "text"].concat(Object.keys(use).filter(function (n) { return /^[A-Z]/.test(n) && n !== "Decimal" && n !== "Any"; }));
+    if (enums.length) sqla.push("Enum");
+    sqla.push("ForeignKey");
+    sqla = sqla.filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+    var head = [
+      '"""資料表 model（由設計草稿板依 ER 產生）',
+      "",
+      "規則：",
+      "- 主鍵一律 BIGINT；外鍵不寫型別，從被參照的欄位推",
+      "- 外鍵一律 ON DELETE RESTRICT：有人指向的資料刪不掉，測試紀錄不會被連帶刪除",
+      "- 時間一律 DATETIME(6)、存 UTC；伺服器端時間由資料庫用 UTC_TIMESTAMP(6) 寫入",
+      "- 列舉存成 VARCHAR＋CHECK，不用 MariaDB 原生 ENUM",
+      "",
+      "可以直接改，再按「套用到 ER」：表名看 __tablename__、欄位看 Mapped 那一行、外鍵看 fk(\"表.欄位\")",
+      "或 __table_args__ 的 ForeignKeyConstraint；類別 docstring＝表說明，欄位上一行或行尾的 # 註解＝欄位說明。",
+      '"""',
+      "",
+    ];
+    if (dt.length) head.push("from datetime import " + dt.join(", "));
+    if (use.Decimal) head.push("from decimal import Decimal");
+    if (enums.length) head.push("from enum import StrEnum");
+    if (use.Any) head.push("from typing import Any");
+    head.push("", "from sqlalchemy import (", sqla.map(function (n) { return "    " + n + ","; }).join("\n"), ")",
+      "from sqlalchemy.dialects import mysql", "from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column", "", "",
+      "class Base(DeclarativeBase):", "    pass", "", "",
+      "# 主鍵一律 BIGINT；SQLite 只有 INTEGER PRIMARY KEY 會自動編號，所以 SQLite 換成 Integer",
+      'BigIntPK = BigInteger().with_variant(Integer(), "sqlite")',
+      "# 時間一律 DATETIME(6)：同一秒內的重測也能排序",
+      'DateTime6 = DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql", "mariadb")',
+      "# 伺服器端時間由資料庫寫入；不用 NOW()，它跟著連線時區走",
+      'UTC_NOW = text("UTC_TIMESTAMP(6)")', "", "",
+      "def fk(target: str) -> ForeignKey:",
+      "    # 統一外鍵寫法，避免哪天有人改成 CASCADE 把測試紀錄連帶刪掉",
+      '    return ForeignKey(target, ondelete="RESTRICT")');
+    if (enums.length) {
+      head.push("", "", "def str_enum(cls: type[StrEnum]) -> Enum:",
+        "    # 存成 VARCHAR＋CHECK：之後加狀態不用 ALTER 欄位；值由 Python 的 enum 把關",
+        "    return Enum(cls, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e])");
+      enums.forEach(function (e) {
+        head.push("", "", "class " + e.name + "(StrEnum):");
+        e.values.forEach(function (v) { head.push("    " + v.toUpperCase() + ' = "' + v + '"'); });
+      });
+    }
+    return head.concat(body).join("\n") + "\n";
+  }
+
+  // 把被括號或三引號拆成好幾行的敘述接回一行（ruff format 之後貼回來也讀得懂）
+  function pyLogical(src) {
+    var phys = src.split(/\r?\n/), out = [], buf = null, depth = 0, tri = null;
+    function scan(line) {
+      var code = "", i = 0, qq = null;
+      while (i < line.length) {
+        var c = line[i];
+        if (tri) { var e = line.indexOf(tri, i); if (e < 0) { code += line.slice(i); return { code: code, comment: null }; } code += line.slice(i, e + 3); i = e + 3; tri = null; continue; }
+        if (qq) { code += c; if (c === "\\") { code += line[i + 1] || ""; i += 2; continue; } if (c === qq) qq = null; i++; continue; }
+        var three = line.substr(i, 3);
+        if (three === '"""' || three === "'''") { tri = three; code += three; i += 3; continue; }
+        if (c === '"' || c === "'") { qq = c; code += c; i++; continue; }
+        if (c === "#") return { code: code, comment: line.slice(i + 1).trim() };
+        if ("([{".indexOf(c) >= 0) depth++; else if (")]}".indexOf(c) >= 0) depth--;
+        code += c; i++;
+      }
+      return { code: code, comment: null };
+    }
+    phys.forEach(function (line, n) {
+      var inTri = !!tri, s = scan(line);
+      if (buf) { buf.text += inTri ? "\n" + s.code : " " + s.code.trim(); buf.comment = s.comment; }
+      else buf = { text: s.code, comment: s.comment, line: n + 1 };
+      if (depth <= 0 && !tri) { depth = 0; out.push(buf); buf = null; }
+    });
+    if (buf) out.push(buf);
+    return out;
+  }
+  function closeBracket(s, start, open, close) { // s[start] 是開括號
+    var d = 0, qq = null;
+    for (var i = start; i < s.length; i++) {
+      var c = s[i];
+      if (qq) { if (c === qq && s[i - 1] !== "\\") qq = null; continue; }
+      if (c === '"' || c === "'") qq = c;
+      else if (c === open) d++;
+      else if (c === close && --d === 0) return i;
+    }
+    return -1;
+  }
+  function quoted(s) { var r = [], re = /["']([^"']+)["']/g, m; while ((m = re.exec(s))) r.push(m[1]); return r; }
+  function parsePython(src) {
+    var L = pyLogical(src), tables = [], warn = [], cur = null, pending = [], expectDoc = false, cfkAll = [], m;
+    L.forEach(function (ln) {
+      var t = ln.text;
+      if (!t.trim()) {
+        if (ln.comment == null) { pending = []; return; }
+        if (!/^\s/.test(t) && !t.length) { // 最外層的註解
+          if ((m = ln.comment.match(/^外部表：(\w+)/))) { tables.push({ external: true, name: m[1] }); cur = null; }
+          return;
+        }
+        if (cur && !/^⚠/.test(ln.comment)) pending.push(ln.comment);
+        return;
+      }
+      if ((m = t.match(/^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:/))) {
+        cur = null; pending = [];
+        if (m[1] === "Base" || /StrEnum|\bEnum\b|IntEnum|DeclarativeBase/.test(m[2] || "")) return; // 列舉、Base 不是資料表
+        cur = { cls: m[1], name: null, note: null, fields: [], uniq: {}, cfks: [] }; tables.push(cur); expectDoc = true;
+        return;
+      }
+      if (!/^\s/.test(t)) { cur = null; return; } // 回到最外層＝類別結束
+      if (!cur) return;
+      var trimmed = t.trim();
+      if (expectDoc && /^("""|''')/.test(trimmed)) {
+        var qd = trimmed.slice(0, 3), inner = trimmed.slice(3), end = inner.lastIndexOf(qd);
+        cur.note = oneLine((end >= 0 ? inner.slice(0, end) : inner).replace(/\\"/g, '"')); expectDoc = false; return;
+      }
+      expectDoc = false;
+      if ((m = trimmed.match(/^__tablename__\s*(?::\s*\w+\s*)?=\s*["']([^"']+)["']/))) { cur.name = m[1]; return; }
+      if (/^__table_args__/.test(trimmed)) {
+        var re = /UniqueConstraint\(([^)]*)\)/g, x;
+        while ((x = re.exec(trimmed))) quoted(x[1]).forEach(function (c) { cur.uniq[c] = true; });
+        re = /Index\(([^)]*unique\s*=\s*True[^)]*)\)/g;
+        while ((x = re.exec(trimmed))) quoted(x[1]).slice(1).forEach(function (c) { cur.uniq[c] = true; });
+        re = /ForeignKeyConstraint\(\s*\[([^\]]*)\]\s*,\s*\[([^\]]*)\]/g;
+        while ((x = re.exec(trimmed))) {
+          var cols = quoted(x[1]), refs = quoted(x[2]);
+          cols.forEach(function (c, i) { var r = (refs[i] || "").split("."); if (r.length === 2) cfkAll.push({ table: cur, col: c, ref: r[0], refCol: r[1] }); });
+        }
+        pending = []; return;
+      }
+      var fm = trimmed.match(/^(\w+)\s*:\s*Mapped\[/);
+      if (!fm) { pending = []; return; } // 其他敘述（__test__、relationship…）略過
+      var open = trimmed.indexOf("[", fm[0].length - 1), close = closeBracket(trimmed, open, "[", "]");
+      if (close < 0) { warn.push("第 " + ln.line + " 行括號沒有配對，已略過"); pending = []; return; }
+      var ann = trimmed.slice(open + 1, close), rest = trimmed.slice(close + 1).trim(), args = "";
+      if (rest) {
+        var mc = rest.match(/^=\s*mapped_column\(/);
+        if (!mc) { if (!/relationship\(/.test(rest)) warn.push("第 " + ln.line + " 行看不懂，已略過：" + trimmed.slice(0, 60)); pending = []; return; }
+        var o2 = rest.indexOf("("), c2 = closeBracket(rest, o2, "(", ")");
+        if (c2 < 0) { warn.push("第 " + ln.line + " 行括號沒有配對，已略過"); pending = []; return; }
+        args = rest.slice(o2 + 1, c2);
+      }
+      var fkm = args.match(/(?:ForeignKey|fk)\(\s*["'](\w+)\.(\w+)["']/);
+      var tm = args.match(/\b(BigIntPK|BigInteger|Integer|String|Text|Numeric|Float|Boolean|DateTime6|DateTime|Date|Time|JSON|str_enum|Enum)\b/);
+      var a0 = ann.replace(/^Optional\[/, "").match(/\w+/), amb = tm ? SQLA2T[tm[1]] : (ANN2T[a0 && a0[0]] || ["varchar"]);
+      if (fkm && !tm) amb = ["bigint", "int"];
+      var note = ln.comment != null && !/^⚠/.test(ln.comment) ? ln.comment : pending.length ? pending.join(" ") : null;
+      cur.fields.push({ name: fm[1], amb: amb, pk: /primary_key\s*=\s*True/.test(args), uk: /unique\s*=\s*True/.test(args), fk: !!fkm, fkRef: fkm ? fkm[1] : null, note: note });
+      pending = [];
+    });
+    var fks = [], byName = {};
+    tables.forEach(function (t) {
+      if (t.external) { byName[t.name] = t; return; }
+      if (!t.name) { t.name = snake(t.cls); warn.push("類別 " + t.cls + " 沒有 __tablename__，表名先用 " + t.name); }
+      byName[t.name] = t;
+      t.fields.forEach(function (f) { f.inUnique = !!t.uniq[f.name]; if (f.fkRef) fks.push({ table: t.name, field: f.name, ref: f.fkRef }); });
+    });
+    // 複合外鍵：只有對到被參照表主鍵的那一欄算關係（workspace_id 對 workspace_id 的那一欄不算）
+    cfkAll.forEach(function (c) {
+      var rt = byName[c.ref], pkName;
+      if (rt && rt.external) { var ot = tableByName(c.ref), pk = ot && pkOf(ot); pkName = pk ? pk.name : "id"; }
+      else if (rt) { var p = rt.fields.filter(function (f) { return f.pk; })[0]; pkName = p ? p.name : "id"; }
+      else pkName = "id";
+      if (c.refCol !== pkName) return;
+      if (fks.some(function (x) { return x.table === c.table.name && x.field === c.col; })) return;
+      c.table.fields.forEach(function (f) { if (f.name === c.col) f.fk = true; });
+      fks.push({ table: c.table.name, field: c.col, ref: c.ref });
+    });
+    return { tables: tables, fks: fks, warn: warn };
+  }
+
+  // ---------------- C#：EF Core 資料註解＋DbContext（註解做不到的放 OnModelCreating） ----------------
+  var CST = { bigint: "long", int: "int", varchar: "string", text: "string", decimal: "decimal", float: "double", bool: "bool",
+    datetime: "DateTime", date: "DateOnly", time: "TimeOnly", json: "string", enum: "string" };
+  var CS2T = { long: ["bigint"], int: ["int"], string: ["varchar", "text", "enum", "json"], decimal: ["decimal"], double: ["float"], float: ["float"],
+    bool: ["bool"], DateTime: ["datetime"], DateTimeOffset: ["datetime"], DateOnly: ["date"], TimeOnly: ["time"], TimeSpan: ["time"] };
+  function genCSharp() {
+    var fk = fkMap(), enums = [], out = [], fluent = [], sets = [];
+    st.tables.forEach(function (t) {
+      var ex = tableExtras(t), cls = className(t), pks = t.fields.filter(function (f) { return isKey(f, "PK"); }), used = {}, body = [], navOf = {};
+      var pn = function (f) { return pascal(f.name); };
+      t.fields.forEach(function (f) { used[pn(f)] = 1; });
+      sets.push("    public DbSet<" + cls + "> " + pascal(t.name) + " => Set<" + cls + ">();");
+      out.push("");
+      if (t.note) out.push("/// <summary>" + xmlEsc(oneLine(t.note)) + "</summary>");
+      out.push('[Table("' + (t.name || "unnamed") + '")]');
+      if (pks.length > 1) out.push("[PrimaryKey(" + pks.map(function (f) { return "nameof(" + pn(f) + ")"; }).join(", ") + ")]"); // 複合主鍵（EF Core 7+）
+      t.fields.filter(function (f) { return isKey(f, "UK") && !isKey(f, "PK") && !ex.covered[f.name]; }).forEach(function (f) { out.push("[Index(nameof(" + pn(f) + "), IsUnique = true)]"); });
+      ex.uniques.forEach(function (c) { out.push("[Index(" + c.map(function (n) { return "nameof(" + pascal(n) + ")"; }).join(", ") + ", IsUnique = true)]"); });
+      ex.indexes.forEach(function (c) { out.push("[Index(" + c.map(function (n) { return "nameof(" + pascal(n) + ")"; }).join(", ") + ")]"); });
+      out.push("public class " + cls, "{");
+      t.fields.forEach(function (f) {
+        var ls = [], x = fk[f.id], ev = enumValues(f), nul = isNullable(f, x), ty = CST[f.type] || "string", col = 'Column("' + f.name + '"';
+        if (isKey(f, "FK") && !x) ls.push("    // ⚠ " + f.name + " 標了 FK，但 ER 裡沒有指向哪張表的關係");
+        if (f.note) ls.push("    /// <summary>" + xmlEsc(oneLine(f.note)) + "</summary>");
+        if (isKey(f, "PK") && pks.length === 1) ls.push("    [Key]");
+        if (ev) { // 欄位型別是字串 → EF Core 自動把列舉存成字串
+          var en = enumName(t, f); ty = en;
+          if (!enums.some(function (e) { return e.name === en; })) enums.push({ name: en, values: ev });
+          col += ', TypeName = "varchar(32)"';
+        } else if (f.type === "datetime") col += ', TypeName = "datetime(6)"';
+        else if (f.type === "text") col += ', TypeName = "text"';
+        else if (f.type === "json") col += ', TypeName = "json"';
+        ls.push("    [" + col + ")]");
+        if (!ev && (f.type === "varchar" || f.type === "enum")) ls.push("    [MaxLength(" + strLen(f) + ")]");
+        var init = !nul && ty === "string" ? (f.type === "json" ? ' = "{}";' : ' = "";') : "";
+        ls.push("    public " + ty + (nul ? "?" : "") + " " + pn(f) + " { get; set; }" + init);
+        body.push(ls.join("\n"));
+        if (x) { // 導覽屬性：外鍵靠它上面的 [ForeignKey]
+          var nav = /_id$/.test(f.name) ? pascal(f.name.slice(0, -3)) : pascal(f.name) + "Ref";
+          while (used[nav]) nav += "Nav";
+          used[nav] = 1; navOf[f.name] = nav;
+          body.push("    [ForeignKey(nameof(" + pn(f) + "))]\n    public " + className(x.A) + (nul ? "? " : " ") + nav + " { get; set; }" + (nul ? "" : " = null!;"));
+        }
+        if (dbNow(f)) fluent.push("        b.Entity<" + cls + ">().Property(x => x." + pn(f) + ').HasDefaultValueSql("UTC_TIMESTAMP(6)");');
+        var ce = computedExpr(f); if (ce) fluent.push("        b.Entity<" + cls + ">().Property(x => x." + pn(f) + ').HasComputedColumnSql("' + ce + '", stored: true);');
+        var dv = intDefault(f); if (dv != null) fluent.push("        b.Entity<" + cls + ">().Property(x => x." + pn(f) + ").HasDefaultValue(" + dv + ");");
+      });
+      ex.cfks.forEach(function (c) { // 複合外鍵：註解做不到，用 HasPrincipalKey
+        var ride = c.cols.filter(function (n) { return ex.rides[n] === c; })[0], nav = ride && navOf[ride];
+        var one = nav ? "HasOne(x => x." + nav + ")" : "HasOne<" + className(c.ref) + ">()";
+        fluent.push("        b.Entity<" + cls + ">()." + one + ".WithMany()\n            .HasForeignKey(x => new { " + c.cols.map(function (n) { return "x." + pascal(n); }).join(", ") +
+          " })\n            .HasPrincipalKey(x => new { " + c.refCols.map(function (n) { return "x." + pascal(n); }).join(", ") + " });");
+      });
+      out.push(body.join("\n\n"), "}");
+    });
+    var head = [
+      "// 由「設計草稿板」依 ER 產生（EF Core 8：資料註解＋OnModelCreating）。",
+      "// 可以直接改，再按「套用到 ER」：表名看 [Table]、欄位看 [Column]、外鍵看導覽屬性上的 [ForeignKey(nameof(外鍵屬性))]；",
+      "// /// <summary> 是說明（沒寫就保留原本的說明）。DbContext 那段不會讀回 ER。",
+      "#nullable enable",
+      "using System;",
+      "using System.ComponentModel.DataAnnotations;",
+      "using System.ComponentModel.DataAnnotations.Schema;",
+      "using System.Linq;",
+      "using Microsoft.EntityFrameworkCore;",
+      "",
+      "namespace App.Models;"
+    ];
+    enums.forEach(function (e) { head.push("", "public enum " + e.name, "{", e.values.map(function (v) { return "    " + v + ","; }).join("\n"), "}"); });
+    var ctx = ["", "public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)", "{"].concat(sets, [
+      "",
+      "    protected override void OnModelCreating(ModelBuilder b)",
+      "    {"
+    ], fluent, [
+      "",
+      "        // 外鍵一律 RESTRICT：放最後，上面用 HasForeignKey 改過的外鍵也會套到",
+      "        foreach (var fk in b.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))",
+      "            fk.DeleteBehavior = DeleteBehavior.Restrict;",
+      "    }", "}"]);
+    return head.concat(out, ctx).join("\n") + "\n";
+  }
+  function parseCSharp(src) {
+    var raw = src.split(/\r?\n/), tables = [], warn = [], cur = null, pend = {}, summary = null, m, links = [], enumNames = {};
+    raw.forEach(function (l) { var e = l.match(/^\s*public\s+enum\s+(\w+)/); if (e) enumNames[e[1]] = 1; });
+    function names(s) { var r = [], re = /nameof\(\s*(\w+)\s*\)|"(\w+)"/g, x; while ((x = re.exec(s))) r.push(x[1] || x[2]); return r; }
+    for (var i = 0; i < raw.length; i++) {
+      var line = raw[i], s = line.trim();
+      if (!s) continue;
+      if (line === "}" || line === "};") { cur = null; continue; } // 類別結束（大括號在最左邊）
+      if ((m = s.match(/^\/\/\/\s*<summary>(.*)$/))) {
+        var txt = m[1];
+        while (txt.indexOf("</summary>") < 0 && i + 1 < raw.length) { i++; txt += " " + raw[i].trim().replace(/^\/\/\/\s?/, ""); }
+        summary = oneLine(xmlUnesc(txt.replace(/<\/summary>.*$/, ""))); continue;
+      }
+      if (/^\/\//.test(s) || /^#/.test(s) || /^using\s/.test(s) || /^namespace\s/.test(s) || s === "{") continue;
+      if (/^public\s+enum\s/.test(s)) { cur = null; pend = {}; summary = null; continue; }
+      if ((m = s.match(/^\[(.+)\]$/))) {
+        var at = m[1], x;
+        if ((x = at.match(/\bTable\(\s*"([^"]+)"/))) pend.table = x[1];
+        if (/(^|[\s,])Key\s*($|,)/.test(at)) pend.key = true;
+        if ((x = at.match(/\bColumn\(\s*"([^"]+)"/))) pend.column = x[1];
+        if ((x = at.match(/TypeName\s*=\s*"([^"]+)"/))) pend.typeName = x[1].toLowerCase();
+        if ((x = at.match(/\bForeignKey\(\s*(?:nameof\(\s*(\w+)\s*\)|"(\w+)")/))) pend.fk = x[1] || x[2];
+        if (/\bMaxLength\(/.test(at)) pend.maxlen = true;
+        if (/\bIndex\(/.test(at) && /IsUnique\s*=\s*true/.test(at)) {
+          var un = names(at);
+          if (un.length === 1) (pend.uniq = pend.uniq || []).push(un[0]); else (pend.uniqMulti = pend.uniqMulti || []).push(un);
+        }
+        if ((x = at.match(/\bPrimaryKey\((.*)\)/))) pend.pks = names(x[1]);
+        continue;
+      }
+      if ((m = s.match(/^(?:public|internal)\s+(?:(?:sealed|partial|abstract)\s+)*class\s+(\w+)(.*)$/))) {
+        if (/DbContext/.test(m[2])) { cur = null; pend = {}; summary = null; continue; } // DbContext 不是資料表
+        var multi = {}; (pend.uniqMulti || []).forEach(function (g) { g.forEach(function (p) { multi[p] = 1; }); });
+        cur = { cls: m[1], name: pend.table || snake(m[1]), note: summary, fields: [], uniq: pend.uniq || [], multi: multi, pks: pend.pks || [], propCol: {}, navType: {}, scalarFk: [] };
+        tables.push(cur); pend = {}; summary = null; continue;
+      }
+      if (cur && (m = s.match(/^public\s+(?:(?:virtual|required)\s+)*([\w.<>\[\]?,\s]+?)\s+(\w+)\s*\{\s*get;/))) {
+        var ty = m[1].replace(/\s+/g, "").replace(/\?$/, ""), prop = m[2];
+        if (CS2T[ty] || enumNames[ty]) { // 一般欄位
+          var amb = enumNames[ty] ? ["varchar", "enum"] : CS2T[ty], tn = pend.typeName || "";
+          if (ty === "string") amb = /^text/.test(tn) ? ["text"] : /^json/.test(tn) ? ["json"] : pend.maxlen ? ["varchar", "enum"] : amb;
+          var col = pend.column || snake(prop);
+          cur.propCol[prop] = col;
+          cur.fields.push({ name: col, amb: amb, pk: !!pend.key || cur.pks.indexOf(prop) >= 0, uk: cur.uniq.indexOf(prop) >= 0, inUnique: !!cur.multi[prop], fk: false, note: summary });
+          if (pend.fk) cur.scalarFk.push({ col: col, nav: pend.fk }); // [ForeignKey("Part")] 寫在外鍵屬性上的寫法
+        } else { // 導覽屬性
+          cur.navType[prop] = ty;
+          if (pend.fk) links.push({ table: cur, fkProp: pend.fk, target: ty });
+        }
+        pend = {}; summary = null; continue;
+      }
+      if (cur && /\bpublic\b/.test(s)) warn.push("第 " + (i + 1) + " 行看不懂，已略過：" + s.slice(0, 60));
+    }
+    var byCls = {}, fks = [];
+    tables.forEach(function (t) { byCls[t.cls] = t; });
+    function addFk(t, col, cls) {
+      var tgt = byCls[cls];
+      if (!tgt) { warn.push(t.name + "." + col + " 指向的類別 " + cls + " 不在程式碼裡，這條關係沒有建立"); return; }
+      t.fields.forEach(function (f) { if (f.name === col) f.fk = true; });
+      fks.push({ table: t.name, field: col, ref: tgt.name });
+    }
+    links.forEach(function (n) { addFk(n.table, n.table.propCol[n.fkProp] || snake(n.fkProp), n.target); });
+    tables.forEach(function (t) { t.scalarFk.forEach(function (x) { if (t.navType[x.nav]) addFk(t, x.col, t.navType[x.nav]); }); });
+    return { tables: tables, fks: fks, warn: warn };
+  }
+
+  // 解析結果 → 新的 tables／rels。用名字對回原本的表和欄位，保留 id（範例資料、分區、說明、關係的動詞都跟著走）
+  function clone1(o) { return JSON.parse(JSON.stringify(o)); }
+  function planFromParsed(P) {
+    var oldBy = {}, resolvable = fkMap(), warn = P.warn.slice(); st.tables.forEach(function (t) { oldBy[t.name] = t; });
+    var tables = [];
+    P.tables.forEach(function (pt) {
+      var ot = oldBy[pt.name];
+      if (pt.external) { if (ot) tables.push(clone1(ot)); else warn.push("外部表 " + pt.name + " 不在 ER 裡，略過"); return; } // repo 已有的表：照 ER 原樣保留
+      var t = ot ? clone1(ot) : { id: uid("t"), name: pt.name, note: "", fields: [] };
+      if (pt.note != null && pt.note !== oneLine(t.note)) t.note = pt.note;
+      var oldF = {}; (ot ? ot.fields : []).forEach(function (f) { oldF[f.name] = f; });
+      t.fields = pt.fields.map(function (pf) {
+        var of = oldF[pf.name], f = of ? clone1(of) : { id: uid("f"), name: pf.name, type: "varchar", key: "", note: "" };
+        f.type = of && pf.amb.indexOf(of.type) >= 0 ? of.type : pf.amb[0];
+        // 原本標了 FK 但 ER 沒有關係（程式碼寫不出外鍵）、或 UK 被寫成複合唯一：保留原本的標記，來回轉換不會弄丟
+        var fkFlag = pf.fk || (of && isKey(of, "FK") && !resolvable[of.id]);
+        var ukFlag = pf.uk || (of && isKey(of, "UK") && pf.inUnique);
+        f.key = pf.pk && fkFlag ? "PK, FK" : pf.pk ? "PK" : fkFlag ? "FK" : ukFlag ? "UK" : "";
+        if (pf.note != null && pf.note !== oneLine(f.note)) f.note = pf.note;
+        return f;
+      });
+      tables.push(t);
+    });
+    var byName = {}; tables.forEach(function (t) { byName[t.name] = t; });
+    var oldLinks = mapLinks(), oldKey = {}, rels = [];
+    oldLinks.forEach(function (L) { if (L.fk) oldKey[L.A.name + "|" + L.B.name + "|" + L.fk.name] = L.r; });
+    P.fks.forEach(function (x) {
+      var A = byName[x.ref], B = byName[x.table];
+      if (!A) { warn.push(x.table + "." + x.field + " 指向的表 " + x.ref + " 不在程式碼裡，這條關係沒有建立"); return; }
+      var f = B.fields.filter(function (ff) { return ff.name === x.field; })[0];
+      var o = oldKey[A.name + "|" + B.name + "|" + x.field];
+      rels.push(o ? Object.assign(clone1(o), { a: A.id, b: B.id, fk: f.id }) : { id: uid("r"), a: A.id, b: B.id, kind: "||--o{", label: "", fk: f.id });
+    });
+    // 外部表的關係、找不到外鍵欄位的關係（只存在 ER 圖上）：兩邊的表都還在就保留
+    var extern = {}; P.tables.forEach(function (pt) { if (pt.external) extern[pt.name] = 1; });
+    oldLinks.forEach(function (L) {
+      var keep = (!L.fk || extern[L.B.name]) && byName[L.A.name] && byName[L.B.name];
+      if (keep && !rels.some(function (r) { return r.id === L.r.id; })) rels.push(clone1(L.r));
+    });
+    return { tables: tables, rels: rels, warn: warn };
+  }
+  function diffPlan(plan) {
+    var oldBy = {}, newBy = {}, out = [];
+    st.tables.forEach(function (t) { oldBy[t.name] = t; });
+    plan.tables.forEach(function (t) { newBy[t.name] = t; });
+    var addT = plan.tables.filter(function (t) { return !oldBy[t.name]; }).map(function (t) { return t.name; });
+    var delT = st.tables.filter(function (t) { return !newBy[t.name]; }).map(function (t) { return t.name; });
+    var fAdd = [], fDel = [], fChg = [];
+    plan.tables.forEach(function (t) {
+      var o = oldBy[t.name]; if (!o) return;
+      var of = {}, nf = {};
+      o.fields.forEach(function (f) { of[f.name] = f; }); t.fields.forEach(function (f) { nf[f.name] = f; });
+      if ((o.note || "") !== (t.note || "")) fChg.push(t.name + "（表說明）");
+      t.fields.forEach(function (f) {
+        var x = of[f.name];
+        if (!x) fAdd.push(t.name + "." + f.name);
+        else if (x.type !== f.type || (x.key || "") !== (f.key || "") || (x.note || "") !== (f.note || "")) fChg.push(t.name + "." + f.name);
+      });
+      o.fields.forEach(function (f) { if (!nf[f.name]) fDel.push(t.name + "." + f.name); });
+    });
+    var nameOf = {}; plan.tables.forEach(function (t) { nameOf[t.id] = t; });
+    var oldR = {}, newR = {};
+    mapLinks().forEach(function (L) { if (L.fk) oldR[L.B.name + "." + L.fk.name + " → " + L.A.name] = 1; });
+    plan.rels.forEach(function (r) {
+      var A = nameOf[r.a], B = nameOf[r.b]; if (!A || !B) return;
+      var f = r.fk ? fieldById(B, r.fk) : null;
+      if (!f) { var o = st.rels.filter(function (x) { return x.id === r.id; })[0]; if (o) { var L = mapLinks().filter(function (y) { return y.r === o; })[0]; f = L && L.fk; } }
+      if (f) newR[B.name + "." + f.name + " → " + A.name] = 1;
+    });
+    var rAdd = Object.keys(newR).filter(function (k) { return !oldR[k]; }), rDel = Object.keys(oldR).filter(function (k) { return !newR[k]; });
+    function line(label, list) { if (list.length) out.push(label + "（" + list.length + "）：" + list.slice(0, 8).join("、") + (list.length > 8 ? "…" : "")); }
+    line("新增資料表", addT); line("刪除資料表", delT); line("新增欄位", fAdd); line("刪除欄位", fDel); line("修改欄位", fChg); line("新增關係", rAdd); line("刪除關係", rDel);
+    var reorder = plan.tables.some(function (t) { var o = oldBy[t.name]; return o && o.fields.length === t.fields.length && o.fields.some(function (f, i) { return f.name !== t.fields[i].name; }); });
+    if (!out.length && reorder) out.push("只有欄位順序不同");
+    return { lines: out, renameRisk: fDel.length > 0 && fAdd.length > 0, delT: delT.length > 0 || fDel.length > 0 };
+  }
+
+  // ---------------- 編輯器：語法上色＋行號＋自動縮排（textarea 疊在上色層上面） ----------------
+  function hlCode(src, lang) {
+    var esc = function (s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
+    var KW = lang === "py"
+      ? /^(?:class|def|return|from|import|as|pass|None|True|False|if|else|elif|for|in|is|not|and|or|lambda|with|yield|raise|try|except|finally|while)$/
+      : /^(?:using|namespace|public|private|protected|internal|class|enum|override|void|return|new|get|set|var|foreach|in|null|true|false|this|static|partial|sealed|abstract|virtual|required|nameof|string|long|int|bool|double|decimal|float)$/;
+    var re = lang === "py"
+      ? /("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|#[^\n]*|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\b\d+(?:\.\d+)?\b|[A-Za-z_]\w*)/g
+      : /(\/\/[^\n]*|#[a-z]+[^\n]*|"(?:\\.|[^"\\\n])*"?|\b\d+(?:\.\d+)?\b|[A-Za-z_]\w*)/g;
+    var out = "", last = 0, m;
+    while ((m = re.exec(src))) {
+      var tk = m[0], c0 = tk[0], cls = "";
+      if (c0 === "#" || tk.slice(0, 2) === "//") cls = "c-cm";
+      else if (c0 === '"' || c0 === "'") cls = "c-str";
+      else if (/\d/.test(c0)) cls = "c-num";
+      else if (KW.test(tk)) cls = "c-kw";
+      else if (/^[A-Z]/.test(tk)) cls = "c-ty";
+      else if (src[re.lastIndex] === "(") cls = "c-fn";
+      out += esc(src.slice(last, m.index)) + (cls ? '<span class="' + cls + '">' + esc(tk) + "</span>" : esc(tk));
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last)) + "\n";
+  }
+  function editKeys(ta, getLang, onChange) {
+    function insert(text) { // 用 insertText 才能 Ctrl+Z 復原
+      if (!document.execCommand || !document.execCommand("insertText", false, text)) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); onChange(); }
+    }
+    ta.addEventListener("keydown", function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      var v = ta.value, a = ta.selectionStart, b = ta.selectionEnd, lang = getLang();
+      if (e.key === "Tab") {
+        e.preventDefault();
+        var ls = v.lastIndexOf("\n", a - 1) + 1, multi = v.slice(a, b).indexOf("\n") >= 0;
+        if (!multi && !e.shiftKey) { insert("    "); return; }
+        var le = v.indexOf("\n", b - (b > a && v[b - 1] === "\n" ? 1 : 0)); if (le < 0) le = v.length;
+        var block = v.slice(ls, le);
+        var nb = e.shiftKey ? block.replace(/^ {1,4}/gm, "") : block.replace(/^/gm, "    ");
+        ta.setSelectionRange(ls, le); insert(nb); ta.setSelectionRange(ls, ls + nb.length);
+        return;
+      }
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        var start = v.lastIndexOf("\n", a - 1) + 1, cur = v.slice(start, a), ind = (cur.match(/^ */) || [""])[0];
+        var t = cur.trimEnd();
+        if ((lang === "py" && /:$/.test(t)) || (lang === "cs" && /\{$/.test(t)) || /[([]$/.test(t)) ind += "    ";
+        insert("\n" + ind);
+      }
+    });
+  }
+
+  var CKEY = "design-board-codelang", codeLang = "py", codeDirty = false, codeBox = null, pendingPlan = null, codeRefresh = null;
+  try { if (localStorage.getItem(CKEY) === "cs") codeLang = "cs"; } catch (e) {}
+  function codeGen() { return codeLang === "cs" ? genCSharp() : genPython(); }
+  function codeMsg(lines, kind) {
+    var m = codeBox.querySelector(".cmsg"); m.textContent = ""; m.className = "cmsg" + (kind ? " " + kind : "");
+    if (!lines || !lines.length) { m.hidden = true; return; }
+    m.hidden = false; lines.forEach(function (l) { m.appendChild(el("div", { text: l })); });
+  }
+  function resetApply() { pendingPlan = null; var b = codeBox.querySelector(".capply"); b.textContent = "套用到 ER"; b.classList.remove("armed"); }
+  function codeStatus() {
+    codeBox.querySelector(".cstat").textContent = codeDirty ? "已修改，還沒套用到 ER" : "和 ER 同步";
+    codeBox.querySelector(".cstat").classList.toggle("dirty", codeDirty);
+  }
+  function setCode(v) { var ta = codeBox.querySelector("textarea"); ta.value = v; codeRefresh(); }
+  function regenCode() { codeDirty = false; setCode(codeGen()); resetApply(); codeMsg(null); codeStatus(); }
+  function buildCodeBox() {
+    var seg = el("div", { "class": "seg", role: "group", "aria-label": "語言" });
+    var LBL = { py: "Python（SQLAlchemy）", cs: "C#（EF Core）" };
+    ["py", "cs"].forEach(function (k) {
+      var b = el("button", { type: "button", "data-v": k, "aria-pressed": String(k === codeLang), text: LBL[k] });
+      b.addEventListener("click", function () {
+        if (k === codeLang) return;
+        var go = function () {
+          codeLang = k; try { localStorage.setItem(CKEY, codeLang); } catch (e) {}
+          Array.prototype.forEach.call(seg.querySelectorAll("button"), function (x) { var v = x.getAttribute("data-v"); x.setAttribute("aria-pressed", String(v === codeLang)); x.classList.remove("armed"); x.textContent = LBL[v]; });
+          regenCode();
+        };
+        if (codeDirty) armDel(b, go); else go(); // 有改過：按兩下才切換（會放棄修改）
+      });
+      seg.appendChild(b);
+    });
+    var copy = el("button", { type: "button", text: "複製" });
+    var regen = el("button", { type: "button", title: "放棄程式碼的修改，依目前的 ER 重新產生", text: "重新產生" });
+    var apply = el("button", { type: "button", "class": "primary capply", title: "把程式碼的修改寫回 ER（會先列出差異，再按一次才套用）", text: "套用到 ER" });
+    var ta = el("textarea", { "class": "ced", spellcheck: "false", wrap: "off", autocapitalize: "off", autocomplete: "off", "aria-label": "程式碼" });
+    var hl = el("pre", { "class": "chl", "aria-hidden": "true" }), gut = el("div", { "class": "cgut", "aria-hidden": "true" });
+    codeBox = el("div", { "class": "codebox" }, [
+      el("div", { "class": "cbar" }, [seg, el("span", { "class": "cstat" }), el("span", { "class": "cgap" }), copy, regen, apply]),
+      el("div", { "class": "cmsg", hidden: "" }),
+      el("div", { "class": "cedwrap" }, [gut, el("div", { "class": "cedarea" }, [hl, ta])])
+    ]);
+    var raf = 0;
+    function sync() { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; gut.scrollTop = ta.scrollTop; }
+    codeRefresh = function () {
+      hl.innerHTML = hlCode(ta.value, codeLang); // 內容已跳脫，只有固定的 span 標籤
+      var n = ta.value.split("\n").length, s = ""; for (var i = 1; i <= n; i++) s += i + "\n";
+      gut.textContent = s; sync();
+    };
+    function changedCode() { codeDirty = true; resetApply(); codeMsg(null); codeStatus(); cancelAnimationFrame(raf); raf = requestAnimationFrame(codeRefresh); }
+    ta.addEventListener("input", changedCode);
+    ta.addEventListener("scroll", sync);
+    editKeys(ta, function () { return codeLang; }, changedCode);
+    copy.addEventListener("click", function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function () { copy.textContent = "已複製"; }, function () { ta.select(); copy.textContent = "已選取，請按 Ctrl+C"; });
+      setTimeout(function () { copy.textContent = "複製"; }, 1800);
+    });
+    regen.addEventListener("click", function () { if (codeDirty) armDel(regen, regenCode); else regenCode(); });
+    apply.addEventListener("click", function () {
+      if (pendingPlan) { // 第二下：真的套用
+        st.tables = pendingPlan.tables; st.rels = pendingPlan.rels; selected = null; selField = null;
+        syncForms(); changed(); regenCode(); codeMsg(["已套用到 ER。記得按右上角「儲存」。"], "ok");
+        return;
+      }
+      var P = codeLang === "cs" ? parseCSharp(ta.value) : parsePython(ta.value);
+      if (!P.tables.filter(function (t) { return !t.external; }).length) { codeMsg(["找不到任何資料表類別，沒有套用。"].concat(P.warn), "bad"); return; }
+      var plan = planFromParsed(P), d = diffPlan(plan);
+      if (!d.lines.length) { codeMsg(["程式碼和 ER 一致，沒有要套用的修改。"].concat(plan.warn.map(function (w) { return "⚠ " + w; })), plan.warn.length ? "warn" : "ok"); return; }
+      var msg = ["套用後會："].concat(d.lines.map(function (l) { return "• " + l; }));
+      if (d.renameRisk) msg.push("⚠ 欄位改名會被當成「刪除＋新增」：舊欄位的範例資料會不見。");
+      if (d.delT) msg.push("⚠ 被刪掉的表／欄位，連同它們的範例資料都會移除。");
+      plan.warn.forEach(function (w) { msg.push("⚠ " + w); });
+      msg.push("確定的話，再按一次「確認套用」。");
+      codeMsg(msg, "warn");
+      pendingPlan = plan; apply.textContent = "確認套用"; apply.classList.add("armed");
+    });
+  }
+  function renderCode() {
+    if (!codeBox) buildCodeBox();
+    if (codeBox.parentNode !== view) { view.innerHTML = ""; view.appendChild(codeBox); }
+    if (!codeDirty) { var ta = codeBox.querySelector("textarea"), v = codeGen(); if (ta.value !== v) { setCode(v); resetApply(); } }
+    codeStatus();
+  }
+
+  // ================= 心智圖：在樹狀圖上直接編輯 =================
+  // 選取節點後：Tab＝新增子項目、Enter＝新增同一層、F2／雙擊／再點一下＝修改、Delete＝刪除、方向鍵＝移動選取
+  var mindSel = null, mdelArm = null;
+  function mfind(id, n, parent) {
+    n = n || st.mind;
+    if (n.id === id) return { node: n, parent: parent || null, index: parent ? parent.children.indexOf(n) : -1 };
+    for (var i = 0; i < n.children.length; i++) { var r = mfind(id, n.children[i], n); if (r) return r; }
+    return null;
+  }
+  function mnew() { return { id: uid("m"), text: "", children: [] }; }
+  function mindChanged() { renderMind(); markDirty(); rerender(); } // 樹狀圖分支是同步的：呼叫完就畫好了
+  function mselect(id) {
+    mindSel = id; mdelArm = null;
+    Array.prototype.forEach.call(view.querySelectorAll(".mnode"), function (g) { g.classList.toggle("sel", g.getAttribute("data-id") === id); });
+  }
+  function maddChild(id) { var f = mfind(id); if (!f) return; var n = mnew(); f.node.children.push(n); mindSel = n.id; mindChanged(); mindEdit(n.id); }
+  function maddSibling(id) {
+    var f = mfind(id); if (!f) return;
+    if (!f.parent) { maddChild(id); return; } // 中心主題沒有同一層：改成新增子項目
+    var n = mnew(); f.parent.children.splice(f.index + 1, 0, n); mindSel = n.id; mindChanged(); mindEdit(n.id);
+  }
+  function mdelete(id) {
+    var f = mfind(id); if (!f || !f.parent) return;
+    f.parent.children.splice(f.index, 1);
+    var sib = f.parent.children[f.index] || f.parent.children[f.index - 1];
+    mindSel = sib ? sib.id : f.parent.id; mindChanged();
+  }
+  function moutdent(id) { // 往上一層：移到原本父節點的後面
+    var f = mfind(id); if (!f || !f.parent) return;
+    var g = mfind(f.parent.id); if (!g.parent) return;
+    f.parent.children.splice(f.index, 1); g.parent.children.splice(g.index + 1, 0, f.node); mindChanged();
+  }
+  function mindEdit(id, initial) {
+    if (editing && editing.mid === id) return;
+    if (editing) editing.finish(true);
+    var g = view.querySelector('.mnode[data-id="' + id + '"]'), f = mfind(id), svg = view.querySelector("svg");
+    if (!g || !f || !svg) return;
+    mselect(id);
+    var s = svg.getBoundingClientRect().width / Number(svg.getAttribute("width") || 1);
+    var x = +g.getAttribute("data-x"), y = +g.getAttribute("data-y"), w = +g.getAttribute("data-w"), d = +g.getAttribute("data-d");
+    var px = Number((fontFor(d).match(/(\d+(?:\.\d+)?)px/) || [0, 15])[1]);
+    var inp = el("input", { "class": "medit" + (d === 0 ? " root" : ""), value: initial != null ? initial : f.node.text, spellcheck: "false", "aria-label": "節點文字", placeholder: d === 0 ? "中心主題" : "" });
+    var bw = Math.max(w + 48, 180);
+    inp.style.left = (d === 0 ? x + w / 2 - bw / 2 : x - 6) * s + "px";
+    inp.style.top = (y - 17) * s + "px";
+    inp.style.width = bw * s + "px"; inp.style.height = 34 * s + "px";
+    inp.style.font = fontFor(d); inp.style.fontSize = px * s + "px";
+    svg.parentNode.appendChild(inp);
+    inp.focus();
+    if (initial == null) inp.select(); else inp.setSelectionRange(inp.value.length, inp.value.length);
+    var done = false;
+    function finish(save, then) {
+      if (done) return; done = true; editing = null;
+      var v = inp.value.trim(); inp.remove();
+      if (save) f.node.text = v;
+      if (!f.node.text && !f.node.children.length && f.parent && then !== "child") { // 空白的節點：離開就拿掉
+        var at = f.parent.children.indexOf(f.node); if (at >= 0) f.parent.children.splice(at, 1);
+        mindSel = (f.parent.children[at - 1] || f.parent).id; then = null; // 回到剛剛那一個節點
+      }
+      mindChanged();
+      if (then === "sibling") maddSibling(id);
+      else if (then === "child") maddChild(id);
+      else if (then === "outdent") { moutdent(id); mindEdit(id); }
+      else try { view.focus({ preventScroll: true }); } catch (e) {}
+    }
+    editing = { finish: finish, mid: id };
+    inp.addEventListener("keydown", function (e) {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return; // 中文輸入法選字中
+      if (e.key === "Enter") { e.preventDefault(); finish(true, inp.value.trim() ? "sibling" : null); } // 連續按 Enter 一直往下新增同一層
+      else if (e.key === "Tab") { e.preventDefault(); finish(true, e.shiftKey ? "outdent" : "child"); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(true); }
+    });
+    inp.addEventListener("blur", function () { finish(true); });
+    ["click", "mousedown", "dblclick"].forEach(function (ev) { inp.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+  }
+  function treeMode() { return tab === "mind" && mstyle === "tree"; }
+  $("view").setAttribute("tabindex", "-1"); // 這段在 view 變數設定之前執行，所以用 $("view")
+  $("view").addEventListener("click", function (e) {
+    if (!treeMode() || spaceDown) return;
+    var g = e.target.closest && e.target.closest(".mnode");
+    if (!g) { if (!editing) mselect(null); return; }
+    var id = g.getAttribute("data-id");
+    try { view.focus({ preventScroll: true }); } catch (x) {}
+    if (mindSel === id) mindEdit(id); else mselect(id); // 已選取的再點一下＝修改
+  });
+  $("view").addEventListener("dblclick", function (e) {
+    if (!treeMode()) return;
+    var g = e.target.closest && e.target.closest(".mnode"); if (g) mindEdit(g.getAttribute("data-id"));
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!treeMode() || !mindSel || editing || e.isComposing || e.keyCode === 229) return;
+    var a = document.activeElement;
+    if (a && a !== document.body && a !== view && !view.contains(a)) return; // 正在別的地方打字
+    var k = e.key, f = mfind(mindSel); if (!f) { mindSel = null; return; }
+    if (k === "Tab") { e.preventDefault(); if (e.shiftKey) moutdent(mindSel); else maddChild(mindSel); }
+    else if (k === "Enter") { e.preventDefault(); maddSibling(mindSel); }
+    else if (k === "F2") { e.preventDefault(); mindEdit(mindSel); }
+    else if (k === "Delete" || k === "Backspace") {
+      e.preventDefault();
+      if (!f.parent) return;
+      if (f.node.children.length && mdelArm !== mindSel) { mdelArm = mindSel; var cap = $("vhint"); cap.dataset.old = cap.dataset.old || cap.innerHTML; cap.textContent = "這個節點底下還有子項目，再按一次 Delete 會連同子項目一起刪除。"; setTimeout(function () { if (cap.dataset.old) { cap.innerHTML = cap.dataset.old; delete cap.dataset.old; } }, 2500); return; }
+      mdelete(mindSel);
+    }
+    else if (k === "Escape") mselect(null);
+    else if (k === "ArrowLeft") { e.preventDefault(); if (f.parent) mselect(f.parent.id); }
+    else if (k === "ArrowRight") { e.preventDefault(); if (f.node.children[0]) mselect(f.node.children[0].id); }
+    else if (k === "ArrowUp" || k === "ArrowDown") {
+      e.preventDefault(); if (!f.parent) return;
+      var sib = f.parent.children[f.index + (k === "ArrowUp" ? -1 : 1)]; if (sib) mselect(sib.id);
+    }
+    else if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); mindEdit(mindSel, k); } // 直接打字＝取代文字
+  });
+
+  // ================= 檔案：開啟／存檔（Google Drive 的 /er_module 或這台電腦） =================
+  // Google Drive 透過 claude.ai 的連接器（mcp 能力），用使用者自己的帳號，頁面拿不到 token。
+  // 連接器沒有「覆寫內容」的工具：每次存檔都是新的一份；「覆蓋」＝先存新的，成功後再把舊的同名檔移到垃圾桶（30 天內可救回）。
+  var DRIVE = "Google Drive", DRIVE_FOLDER = "er_module", FOLDER_MIME = "application/vnd.google-apps.folder";
+  var mcp = null, driveFolderId = null, driveFiles = [], currentDriveTitle = "";
+  var fd = { mode: "open", place: "drive", picked: null, localText: null, localName: "" };
+  function driveError(err) { // 依錯誤碼給出能解決問題的說明
+    switch (err && err.code) {
+      case "server_not_connected": return "還沒有連接 Google Drive：請到 claude.ai 的「設定 → 連接器」加入 Google Drive。";
+      case "needs_reauth": return "Google Drive 的授權過期了：請到 claude.ai 的「設定 → 連接器」重新連接 Google Drive。";
+      case "selection_required": return "你有不只一個 Google Drive 連接器：請在 claude.ai 跳出的視窗選一個，再試一次。";
+      case "approval_required":
+      case "not_in_manifest": return "這個頁面還沒有取得使用 Google Drive 的允許：請在 claude.ai 打開這個頁面，按下按鈕時選擇允許。";
+      case "blocked_by_policy": return "你的組織政策不允許這個頁面使用 Google Drive。";
+      case "server_unavailable": return "暫時連不上 Google Drive，請稍後再試。";
+      case "tool_error": return "Google Drive 回報錯誤：" + ((err && err.message) || "未知的錯誤");
+      case "not_granted": case "capability_disabled": case "capability_removed": return "這個檢視方式不能使用 Google Drive：請在 claude.ai 打開這個頁面，或改用「這台電腦」。";
+      default: return "Google Drive 操作失敗：" + ((err && err.message) || "未知的錯誤") + "。如果是存檔，請按 ↻ 確認有沒有存進去，再決定要不要重存。";
+    }
+  }
+  function fdMsg(msg, kind) { var m = $("fd-msg"); m.textContent = msg || ""; m.hidden = !msg; m.className = "fd-msg" + (kind ? " " + kind : ""); }
+  async function findFolder() {
+    if (driveFolderId) return driveFolderId;
+    var r = await mcp.callTool(DRIVE, "search_files", { // 只找「我的雲端硬碟」根目錄下的，避免抓到別處同名的資料夾
+      query: "title = '" + DRIVE_FOLDER + "' and mimeType = '" + FOLDER_MIME + "' and parentId = 'root' and trashed = false",
+      pageSize: 5, excludeContentSnippets: true }, { cache: false });
+    driveFolderId = (r.payload && r.payload.files && r.payload.files[0] && r.payload.files[0].id) || null;
+    return driveFolderId;
+  }
+  function defaultFileName() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return "設計草稿板 " + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + p(d.getMinutes());
+  }
+  function cleanName(raw) { // 去掉檔名不建議的字元，補上 .json
+    var base = String(raw || "").replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\.json$/i, "").trim() || defaultFileName();
+    return base + ".json";
+  }
+  function boardJson() { // 存整份設計；app 欄位讓開啟時認得出是不是這個工具的存檔
+    var d = norm(st); d.app = "design-board"; d.format = 1; d.savedAt = new Date().toISOString();
+    return JSON.stringify(d, null, 2);
+  }
+  function isBoard(j) { return j && typeof j === "object" && Array.isArray(j.tables); }
+  function parseBoard(text) {
+    var tryParse = function (t) { try { return JSON.parse(t); } catch (e) { return null; } };
+    var j = tryParse(text) || (text && tryParse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)));
+    return isBoard(j) ? j : null;
+  }
+  function extractBoard(result) { // Drive 下載結果可能是物件、純文字、base64 或內容區塊：逐一試
+    var fromB64 = function (b) { try { return new TextDecoder().decode(Uint8Array.from(atob(b), function (c) { return c.charCodeAt(0); })); } catch (e) { return null; } };
+    var p = result && result.payload, cands = [];
+    if (isBoard(p)) return p;
+    if (typeof p === "string") cands.push(p, fromB64(p));
+    if (p && typeof p === "object") ["content", "base64Content", "data", "text", "blob"].forEach(function (k) { if (typeof p[k] === "string") cands.push(p[k], fromB64(p[k])); });
+    ((result && result.content) || []).forEach(function (b) {
+      if (typeof b.text === "string") cands.push(b.text);
+      if (typeof b.data === "string") cands.push(fromB64(b.data));
+      if (b.resource) { if (typeof b.resource.text === "string") cands.push(b.resource.text); if (typeof b.resource.blob === "string") cands.push(fromB64(b.resource.blob)); }
+    });
+    for (var i = 0; i < cands.length; i++) { var j = cands[i] && parseBoard(cands[i]); if (j) return j; }
+    return null;
+  }
+  function applyBoard(data, from) {
+    st = clone(data); selected = null; selField = null; mindSel = null; codeDirty = false;
+    renderAll(); changed();
+    showBanner("已開啟「" + from + "」。這只改了畫面上的草稿，要按右上角「儲存」才會存進設計草稿板。", "好", function () {}, "復原成開啟前", function () { st = clone(saved); renderAll(); changed(); });
+  }
+
+  // ---- 視窗 ----
+  function openFileDialog(mode) {
+    fd.mode = mode; fd.picked = null; fd.localText = null; fd.localName = "";
+    $("fd-title").textContent = mode === "save" ? "存檔" : "開啟";
+    $("fd-ok").textContent = mode === "save" ? "存檔" : "開啟";
+    $("fd-note").textContent = mode === "save" ? "存的是整份設計（ER、關係、心智圖、筆記、範例資料），格式是 JSON。" : "開啟會取代目前畫面上的內容。";
+    $("fd-name").value = mode === "save" ? (currentDriveTitle ? currentDriveTitle.replace(/\.json$/i, "") : defaultFileName()) : "";
+    $("fd-paste").value = ""; $("fd-localname").textContent = ""; $("fd-dup").hidden = true;
+    fdMsg("");
+    document.querySelector('.fd-place[data-place="drive"]').hidden = !mcp; // 沒有 Google Drive 連接器時只留「這台電腦」
+    fdPlace(mcp ? "drive" : "local");
+    var dlg = $("filedlg");
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    if (mode === "save") { $("fd-name").focus(); $("fd-name").select(); }
+  }
+  function closeFileDialog() { var dlg = $("filedlg"); if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); }
+  function fdPlace(place) {
+    fd.place = place; fd.picked = null; $("fd-dup").hidden = true; fdMsg("");
+    Array.prototype.forEach.call(document.querySelectorAll(".fd-place"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-place") === place)); });
+    var drive = place === "drive";
+    $("fd-path").textContent = drive ? "Google Drive › " + DRIVE_FOLDER : "這台電腦";
+    $("fd-tools").hidden = !drive;
+    $("fd-list").hidden = !drive;
+    $("fd-local").hidden = drive;
+    $("fd-localopen").hidden = fd.mode !== "open";
+    $("fd-localsave").hidden = fd.mode !== "save";
+    $("fd-namerow").hidden = !drive && fd.mode === "open"; // 本機開啟用選檔，不用打檔名
+    if (drive) fdListDrive();
+  }
+  async function fdListDrive() {
+    var list = $("fd-list"); list.textContent = ""; list.appendChild(el("p", { "class": "fd-empty hint", text: "讀取中…" }));
+    if (!mcp) { list.textContent = ""; list.appendChild(el("p", { "class": "fd-empty err", text: "這個檢視方式不能使用 Google Drive，請改用「這台電腦」。" })); return; }
+    try {
+      var folderId = await findFolder();
+      if (!folderId) { driveFiles = []; fdRenderList("Google Drive 裡還沒有 /" + DRIVE_FOLDER + " 資料夾：第一次存檔時會自動建立。"); return; }
+      var r = await mcp.callTool(DRIVE, "search_files", {
+        query: "parentId = '" + folderId + "' and trashed = false and mimeType != '" + FOLDER_MIME + "'",
+        orderBy: "modifiedTime desc", pageSize: 50, excludeContentSnippets: true }, { cache: false });
+      driveFiles = (r.payload && r.payload.files) || [];
+      fdRenderList();
+    } catch (err) { list.textContent = ""; list.appendChild(el("p", { "class": "fd-empty err", text: driveError(err) })); }
+  }
+  function fdRenderList(emptyMsg) {
+    var list = $("fd-list"), q = $("fd-filter").value.trim().toLowerCase();
+    var files = driveFiles.filter(function (f) { return !q || String(f.title || "").toLowerCase().indexOf(q) >= 0; });
+    list.textContent = "";
+    list.appendChild(el("div", { "class": "fd-row fd-headrow" }, [el("span", { text: "名稱" }), el("span", { text: "修改時間" })]));
+    if (!files.length) { list.appendChild(el("p", { "class": "fd-empty hint", text: emptyMsg || (driveFiles.length ? "沒有檔名包含「" + q + "」的檔案。" : "資料夾裡還沒有檔案。") })); return; }
+    files.forEach(function (f) { // 檔名來自 Drive：一律用 textContent
+      var row = el("button", { type: "button", "class": "fd-row" + (fd.picked && fd.picked.id === f.id ? " picked" : ""), role: "option" }, [
+        el("span", { "class": "fd-fname", text: (f.title || "（沒有名稱）") + (f.title === currentDriveTitle ? "　（目前的檔案）" : "") }),
+        el("span", { "class": "fd-time", text: f.modifiedTime ? new Date(f.modifiedTime).toLocaleString("zh-TW", { hour12: false }) : "" })
+      ]);
+      row.addEventListener("click", function () {
+        fd.picked = f; $("fd-name").value = String(f.title || "").replace(/\.json$/i, ""); $("fd-dup").hidden = true; fdRenderList();
+      });
+      row.addEventListener("dblclick", function () { fd.picked = f; $("fd-name").value = String(f.title || "").replace(/\.json$/i, ""); fdOk(); });
+      list.appendChild(row);
+    });
+  }
+  async function fdOk(mode2) {
+    var ok = $("fd-ok");
+    if (fd.mode === "open") {
+      if (fd.place === "drive") {
+        var f = fd.picked || driveFiles.filter(function (x) { return x.title === cleanName($("fd-name").value); })[0];
+        if (!f) { fdMsg("請先在清單裡選一個檔案。", "err"); return; }
+        ok.disabled = true; fdMsg("開啟「" + f.title + "」中…");
+        try {
+          var data = extractBoard(await mcp.callTool(DRIVE, "download_file_content", { fileId: f.id }, { cache: false }));
+          if (!data) data = extractBoard(await mcp.callTool(DRIVE, "read_file_content", { fileId: f.id }, { cache: false }));
+          if (!data) { fdMsg("「" + f.title + "」看起來不是設計草稿板的存檔，沒有開啟。", "err"); return; }
+          currentDriveTitle = f.title; applyBoard(data, f.title); closeFileDialog();
+        } catch (err) { fdMsg(driveError(err), "err"); } finally { ok.disabled = false; }
+      } else {
+        var text = fd.localText || $("fd-paste").value;
+        if (!text.trim()) { fdMsg("請選擇檔案、把檔案拖進來，或貼上 JSON 內容。", "err"); return; }
+        var b = parseBoard(text);
+        if (!b) { fdMsg("這不是設計草稿板的存檔（找不到 tables），沒有開啟。", "err"); return; }
+        applyBoard(b, fd.localName || "貼上的 JSON"); closeFileDialog();
+      }
+      return;
+    }
+    // ---- 存檔 ----
+    var title = cleanName($("fd-name").value);
+    if (fd.place === "local") {
+      if (!dl) { fdMsg("這個檢視方式不能下載檔案，請改存到 Google Drive。", "err"); return; }
+      ok.disabled = true;
+      try { await dl.save({ filename: title, data: boardJson() }); fdMsg(""); closeFileDialog(); showBanner("已存到這台電腦：" + title, "好", function () {}, "關閉", function () {}); }
+      catch (e) { if (e && e.code === "declined") fdMsg("已取消。"); else if (e && e.code === "rate_limited") fdMsg("下載視窗還開著，處理完再按一次。", "err"); else fdMsg("存檔失敗，請再試一次。", "err"); }
+      finally { ok.disabled = false; }
+      return;
+    }
+    var same = driveFiles.filter(function (f) { return f.title === title; });
+    if (same.length && !mode2) { // 已有同名：先問要覆蓋還是另存一份
+      $("fd-dupmsg").textContent = "/" + DRIVE_FOLDER + " 裡已經有「" + title + "」，要怎麼存？"; $("fd-dup").hidden = false; return;
+    }
+    $("fd-dup").hidden = true; ok.disabled = true; fdMsg("儲存中…");
+    try {
+      var folderId = await findFolder();
+      if (!folderId) { // 資料夾不存在：建在「我的雲端硬碟」根目錄
+        var fo = await mcp.callTool(DRIVE, "create_file", { title: DRIVE_FOLDER, contentMimeType: FOLDER_MIME });
+        folderId = driveFolderId = (fo.payload && (fo.payload.id || (fo.payload.file && fo.payload.file.id))) || null;
+      }
+      var input = { title: title, textContent: boardJson(), contentMimeType: "application/json", disableConversionToGoogleType: true };
+      if (folderId) input.parentId = folderId;
+      var res = await mcp.callTool(DRIVE, "create_file", input), note = "";
+      if (mode2 === "overwrite") {
+        var newId = res.payload && (res.payload.id || (res.payload.file && res.payload.file.id)), failed = 0;
+        for (var i = 0; i < same.length; i++) {
+          if (same[i].id === newId) continue;
+          try { await mcp.callTool(DRIVE, "trash_file", { fileId: same[i].id }); } catch (e) { failed++; }
+        }
+        note = failed ? "；但有 " + failed + " 份舊檔沒能移到垃圾桶，資料夾裡會同時有新舊兩份" : "，舊檔已移到 Google Drive 的垃圾桶";
+      }
+      currentDriveTitle = (res.payload && res.payload.title) || title;
+      mcp.invalidate(DRIVE, "search_files").catch(function () {});
+      closeFileDialog();
+      showBanner("已存到 Google Drive：/" + DRIVE_FOLDER + "/" + currentDriveTitle + note, "好", function () {}, "關閉", function () {});
+    } catch (err) {
+      fdMsg(driveError(err), "err"); // 寫入不自動重試：失敗不代表沒存進去
+    } finally { ok.disabled = false; }
+  }
+  function readLocalFile(file) {
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () { fd.localText = String(r.result || ""); fd.localName = file.name; $("fd-localname").textContent = "已選擇：" + file.name; fdMsg(""); };
+    r.onerror = function () { fdMsg("讀不到這個檔案。", "err"); };
+    r.readAsText(file);
+  }
+  // ---- 選單列 ----
+  (function () {
+    var top = $("menu-file"), pop = $("menu-file-pop");
+    function close() { pop.hidden = true; top.setAttribute("aria-expanded", "false"); }
+    top.addEventListener("click", function (e) { e.stopPropagation(); var o = pop.hidden; pop.hidden = !o; top.setAttribute("aria-expanded", String(o)); if (o) pop.querySelector("button").focus(); });
+    document.addEventListener("click", function (e) { if (!pop.hidden && !pop.contains(e.target)) close(); });
+    pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { close(); top.focus(); } });
+    $("mi-open").addEventListener("click", function () { close(); openFileDialog("open"); });
+    $("mi-save").addEventListener("click", function () { close(); openFileDialog("save"); });
+  })();
+  Array.prototype.forEach.call(document.querySelectorAll(".fd-place"), function (b) { b.addEventListener("click", function () { fdPlace(b.getAttribute("data-place")); }); });
+  $("fd-close").addEventListener("click", closeFileDialog);
+  $("fd-cancel").addEventListener("click", closeFileDialog);
+  $("fd-ok").addEventListener("click", function () { fdOk(); });
+  $("fd-overwrite").addEventListener("click", function () { fdOk("overwrite"); });
+  $("fd-copy").addEventListener("click", function () { fdOk("copy"); });
+  $("fd-refresh").addEventListener("click", fdListDrive);
+  $("fd-filter").addEventListener("input", function () { fdRenderList(); });
+  $("fd-name").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); fdOk(); } });
+  $("fd-name").addEventListener("input", function () { $("fd-dup").hidden = true; });
+  $("fd-pick").addEventListener("click", function () { $("fd-file").click(); });
+  $("fd-file").addEventListener("change", function () { readLocalFile($("fd-file").files[0]); $("fd-file").value = ""; });
+  $("fd-paste").addEventListener("input", function () { fd.localText = null; fd.localName = ""; $("fd-localname").textContent = ""; });
+  (function () {
+    var drop = $("fd-drop");
+    drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+    drop.addEventListener("drop", function (e) { e.preventDefault(); drop.classList.remove("over"); readLocalFile(e.dataTransfer.files && e.dataTransfer.files[0]); });
+  })();
+
+  // ================= 版面：預設只有圖，需要時打開表單 =================
+  var FKEY = "design-board-form", formHidden = true;
+  try { formHidden = localStorage.getItem(FKEY) !== "show"; } catch (e) {}
+  var HINTS = {
+    ermap: "點表名、欄位名、型別或鍵就能直接改，點一列可以在下方改說明；拖欄位右側的 <b class=\"dot\">●</b> 到另一張表＝建立關係；拖 ⠿ 換分區或順序；各區標題的「＋」新增資料表。按住 <kbd>Ctrl</kbd> 轉滾輪縮放（不按就是一般捲動）、按住 <kbd>空白鍵</kbd> 拖曳平移。",
+    data: "點格子直接改值（<kbd>Enter</kbd> 存、<kbd>Esc</kbd> 取消、<kbd>Tab</kbd> 下一個欄位）；「＋」欄新增一筆，上方 ✕ 按兩下刪除；超過 3 筆可以展開。按住 <kbd>Ctrl</kbd> 轉滾輪縮放（不按就是一般捲動）、按住 <kbd>空白鍵</kbd> 拖曳平移。",
+    code: "依目前的 ER 產生 Python（SQLAlchemy 2.0）或 C#（EF Core）的 model。可以直接改程式碼再按「套用到 ER」：會先列出要新增／刪除／修改的地方，再按一次才套用。表和欄位用名字對回原本的，所以改名會被當成刪除＋新增。",
+    mermaid: "Mermaid 模式只能看；要編輯請切回「資料地圖」。按住 <kbd>Ctrl</kbd> 轉滾輪縮放（不按就是一般捲動）、按住 <kbd>空白鍵</kbd> 拖曳平移。",
+    mind: "點一個節點選取，再點一下、雙擊或按 <kbd>F2</kbd> 修改（直接打英文也會開始修改）；<kbd>Tab</kbd> 新增子項目、<kbd>Enter</kbd> 新增同一層、<kbd>Shift</kbd>+<kbd>Tab</kbd> 往上一層、<kbd>Delete</kbd> 刪除、方向鍵移動選取。修改時按 <kbd>Enter</kbd> 會接著新增下一個同層項目，<kbd>Esc</kbd> 結束。<kbd>Ctrl</kbd>＋滾輪縮放、按住 <kbd>空白鍵</kbd> 拖曳平移。",
+    mindradial: "放射狀（Mermaid）只能看；要在圖上編輯請切回「樹狀」。<kbd>Ctrl</kbd>＋滾輪縮放、按住 <kbd>空白鍵</kbd> 拖曳平移。"
+  };
+  function applyLayout() {
+    var solo = formHidden, m = document.querySelector("main"), ex = $("extras");
+    m.classList.toggle("solo", solo);
+    if (solo) { if (ex.parentNode !== m.parentNode) m.parentNode.insertBefore(ex, m.nextSibling); ex.classList.add("below"); }
+    else { if (ex.parentNode !== $("form-col")) $("form-col").appendChild(ex); ex.classList.remove("below"); }
+    var b = $("toggle-form");
+    b.setAttribute("aria-pressed", String(!formHidden));
+    b.textContent = formHidden ? "顯示表單" : "隱藏表單";
+    $("gen-map").hidden = tab !== "data";
+    $("vhint").innerHTML = HINTS[tab === "mind" ? (mstyle === "tree" ? "mind" : "mindradial") : tab === "data" ? "data" : erstyle === "map" ? "ermap" : erstyle === "code" ? "code" : "mermaid"]; // 固定字串，沒有使用者內容
+    if (zoom === null) applyZoom();
+  }
+  $("toggle-form").addEventListener("click", function () {
+    formHidden = !formHidden;
+    try { localStorage.setItem(FKEY, formHidden ? "hide" : "show"); } catch (e) {}
+    if (!formHidden) { renderTables(); renderRels(); renderData(); }
+    applyLayout();
+  });
+
   // ================= shared =================
   $("notes").addEventListener("input", function () { st.notes = $("notes").value; changed(); });
-  function renderAll() { renderTables(); renderRels(); renderMind(); $("notes").value = st.notes; updateStatus(); scheduleRender(0); }
+  function renderAll() { renderTables(); renderRels(); renderMind(); renderData(); $("notes").value = st.notes; updateStatus(); scheduleRender(0); }
 
   function setTab(t) {
     tab = t;
     try { localStorage.setItem(TKEY, t); } catch (e) {}
-    $("tab-er").setAttribute("aria-selected", String(t === "er"));
-    $("tab-mind").setAttribute("aria-selected", String(t === "mind"));
-    $("pane-er").hidden = t !== "er";
-    $("pane-mind").hidden = t !== "mind";
-    $("preview-cap").textContent = t === "er" ? "ER 圖預覽" : "心智圖預覽";
+    ["er", "mind", "data"].forEach(function (x) {
+      $("tab-" + x).setAttribute("aria-selected", String(t === x));
+      $("pane-" + x).hidden = t !== x;
+    });
+    if (t === "data") renderData(); // ER 改過欄位，回來時重畫格子
+    $("preview-cap").textContent = t === "er" ? "ER 圖預覽" : t === "data" ? "資料地圖（範例資料）" : "心智圖預覽";
     $("mstyle").hidden = t !== "mind";
+    syncTools(); applyLayout();
     zoom = null;
     scheduleRender(0);
   }
   $("tab-er").addEventListener("click", function () { setTab("er"); });
   $("tab-mind").addEventListener("click", function () { setTab("mind"); });
+  $("tab-data").addEventListener("click", function () { setTab("data"); });
 
   // ---- Mermaid generation ----
   function q(s) { return String(s || "").replace(/["\r\n`]/g, " ").replace(/\s+/g, " ").trim(); }
@@ -558,7 +2033,7 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
       if (!t.name) { problems.push("有一張表還沒取名"); return; }
       if (!NAME_RE.test(t.name)) { problems.push("表名「" + t.name + "」只能用英文、數字、底線，且不能數字開頭"); return; }
       byId[t.id] = t.name;
-      if (t.note) lines.push("    %% " + t.name + (window.I18N && I18N.isEn ? ": " : "：") + q(t.note));
+      if (t.note) lines.push("    %% " + t.name + "：" + q(t.note));
       var rows = [];
       t.fields.forEach(function (f) {
         if (!f.name) return;
@@ -600,9 +2075,505 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
     mstyle = v;
     try { localStorage.setItem(SKEY, v); } catch (e) {}
     Array.prototype.forEach.call($("mstyle").querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === v)); });
-    zoom = null; scheduleRender(0);
+    applyLayout(); zoom = null; scheduleRender(0);
   }
   Array.prototype.forEach.call($("mstyle").querySelectorAll("button"), function (b) { b.addEventListener("click", function () { setStyle(b.getAttribute("data-v")); }); });
+
+  // ---- ER 預覽樣式：資料地圖（預設）／Mermaid ----
+  var EKEY = "design-board-erstyle", erstyle = "map";
+  try { var e0 = localStorage.getItem(EKEY); if (e0 === "mermaid" || e0 === "code") erstyle = e0; } catch (e) {}
+  function isMap() { return (tab === "er" && erstyle === "map") || tab === "data"; }
+  function syncTools() {
+    $("erstyle").hidden = tab !== "er";
+    Array.prototype.forEach.call($("erstyle").querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === erstyle)); });
+    // 地圖是 HTML 不是 SVG，只提供 Mermaid 原始碼下載
+    var codeMode = tab === "er" && erstyle === "code";
+    Array.prototype.forEach.call($("dl").querySelectorAll("button"), function (b) {
+      var f = b.getAttribute("data-f");
+      b.hidden = f === "code" ? !codeMode : (isMap() || codeMode) && f !== "md"; // 地圖和程式碼不是 SVG，不給 PNG／SVG
+    });
+    document.querySelector(".preview .zoom").hidden = codeMode;
+    $("erinfo").hidden = !isMap();
+  }
+  function setErStyle(v) {
+    erstyle = v;
+    try { localStorage.setItem(EKEY, v); } catch (e) {}
+    syncTools(); applyLayout(); zoom = null; scheduleRender(0);
+  }
+  Array.prototype.forEach.call($("erstyle").querySelectorAll("button"), function (b) { b.addEventListener("click", function () { setErStyle(b.getAttribute("data-v")); }); });
+
+  // ---- 資料地圖：從 rel 推外鍵欄位（a＝一的那邊，b＝多的那邊）----
+  function singular(n) { return /ies$/.test(n) ? n.slice(0, -3) + "y" : /s$/.test(n) ? n.slice(0, -1) : n; }
+  function isKey(f, k) { return String(f.key || "").indexOf(k) >= 0; }
+  function fieldById(t, id) { for (var i = 0; t && i < t.fields.length; i++) if (t.fields[i].id === id) return t.fields[i]; return null; }
+  function mapLinks() {
+    var byId = {}, used = {}, out = [];
+    st.tables.forEach(function (t) { byId[t.id] = t; });
+    // 在圖上拖線建立的關係會記下外鍵欄位（r.fk）：先保留給它們，名稱推斷時不搶
+    st.rels.forEach(function (r) { var B = byId[r.b]; if (B && r.fk && fieldById(B, r.fk)) (used[B.id] = used[B.id] || {})[r.fk] = true; });
+    st.rels.forEach(function (r) {
+      var A = byId[r.a], B = byId[r.b];
+      if (!A || !B) return;
+      var pk = A.fields.filter(function (f) { return isKey(f, "PK"); })[0] || A.fields[0];
+      var taken = used[B.id] = used[B.id] || {}, fk = r.fk ? fieldById(B, r.fk) : null;
+      if (!fk) {
+        var stem = singular(A.name || "") + "_id";
+        var fks = B.fields.filter(function (f) { return isKey(f, "FK") && !taken[f.id]; });
+        fk = fks.filter(function (f) { return f.name === stem || (f.name.slice(-stem.length - 1) === "_" + stem); })[0]
+          || fks.filter(function (f) { return A.name && String(f.note || "").indexOf(A.name + ".") >= 0; })[0] || null;
+        if (fk) taken[fk.id] = true;
+      }
+      out.push({ r: r, A: A, B: B, pk: pk || null, fk: fk });
+    });
+    return out;
+  }
+  function shortNote(s) {
+    s = String(s || "").split(/[：；，。（(]/)[0].trim();
+    return s.length > 18 ? s.slice(0, 17) + "…" : s;
+  }
+  var selected = null, selField = null, links = [], expanded = {};
+  var MAXV = 3; // 卡片上預設顯示幾筆，其餘可以展開
+  function shownCount(t) { var n = (st.samples[t.id] || []).length; return expanded[t.id] ? n : Math.min(n, MAXV); }
+  function rerender() { clearTimeout(timer); render(); } // 地圖分支是同步的，呼叫完畫面就更新了
+  function syncForms() { if (!formHidden) { renderTables(); renderRels(); renderData(); } } // 表單打開時保持同步
+  // 按兩下才刪除：第一下變紅，3 秒內再按一次才執行
+  function armDel(btn, onConfirm) {
+    if (btn.classList.contains("armed")) { onConfirm(); return; }
+    var old = btn.textContent; btn.classList.add("armed"); btn.textContent = "確認?";
+    setTimeout(function () { if (btn.isConnected) { btn.classList.remove("armed"); btn.textContent = old; } }, 3000);
+  }
+
+  // ================= 範例資料卡片 =================
+  function valueCell(t, ri, f, v) {
+    var blank = v === undefined || v === null || String(v).trim() === "";
+    return el("td", { "class": "v" + (blank ? " nul" : ""), id: "sv-" + t.id + "-" + ri + "-" + f.id, "data-t": t.id, "data-r": String(ri), "data-f": f.id,
+      title: (blank ? "NULL" : String(v)) + "（點一下修改）", text: blank ? "—" : String(v) });
+  }
+  // ---- 在地圖上直接改值：點格子變輸入框；Enter／離開＝存，Esc＝取消，Tab／Shift+Tab＝同一筆的下／上一個欄位 ----
+  var editing = null;
+  function startEdit(td) {
+    if (editing && editing.td === td) return;
+    if (editing) editing.finish(true);
+    var t = tableById(td.getAttribute("data-t")), ri = Number(td.getAttribute("data-r")), fid = td.getAttribute("data-f");
+    if (!t) return;
+    if (td.classList.contains("ghost")) { // 新增一筆後重畫，再編輯同一格
+      addRow(t); markDirty(); rerender(); renderData();
+      var nt = $("sv-" + t.id + "-" + ri + "-" + fid); if (nt) startEdit(nt);
+      return;
+    }
+    var row = (st.samples[t.id] || [])[ri]; if (!row) return;
+    var inp = el("input", { "class": "cedit", value: row[fid] == null ? "" : String(row[fid]), spellcheck: "false", "aria-label": "修改值" });
+    td.textContent = ""; td.classList.remove("nul", "hl"); td.appendChild(inp);
+    var done = false;
+    function finish(save, move) {
+      if (done) return; done = true; editing = null;
+      if (save) { row[fid] = inp.value; markDirty(); renderData(); }
+      var f = fieldById(t, fid);
+      var nc = valueCell(t, ri, f, row[fid]); td.replaceWith(nc);
+      highlight(selected); // 值改了，黃色配對重算
+      if (move) { // 同一筆的下一個／上一個欄位
+        var i = t.fields.indexOf(f) + move, nf = t.fields[i];
+        var nx = nf && $("sv-" + t.id + "-" + ri + "-" + nf.id); if (nx) startEdit(nx);
+      }
+    }
+    editing = { td: td, inp: inp, finish: finish };
+    inp.focus(); inp.select();
+    inp.addEventListener("keydown", function (e) {
+      if (e.isComposing || e.keyCode === 229) return; // 中文輸入法選字中
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      else if (e.key === "Tab") { e.preventDefault(); finish(true, e.shiftKey ? -1 : 1); }
+      e.stopPropagation();
+    });
+    inp.addEventListener("blur", function () { finish(true); });
+    inp.addEventListener("click", function (e) { e.stopPropagation(); });
+  }
+  function markDirty() { writeDraft(); updateStatus(); } // 不重畫地圖，免得把正在輸入的格子洗掉
+  function sampleCard(card, t) {
+    var rows = (st.samples[t.id] || []), shown = rows.slice(0, shownCount(t)), tb = el("table");
+    var canAdd = expanded[t.id] || rows.length < MAXV;
+    if (rows.length) { // 每一筆上方一個 ✕（按兩下刪除）
+      var rh = el("tr", { "class": "rh" }, [el("td", { "class": "f" })]);
+      shown.forEach(function (r, ri) { rh.appendChild(el("td", { "class": "rdel", "data-t": t.id, "data-r": String(ri), title: "刪除第 " + (ri + 1) + " 筆（按兩下）", text: "✕" })); });
+      if (canAdd) rh.appendChild(el("td"));
+      tb.appendChild(rh);
+    }
+    t.fields.forEach(function (f) {
+      var cls = isKey(f, "PK") ? "pk" : isKey(f, "FK") ? "fk" : "";
+      var tr = el("tr", { id: "er-" + f.id }, [el("td", { "class": "f", title: f.note || f.name }, [el("span", { "class": "k " + cls, text: cls ? cls.toUpperCase() : "" }), document.createTextNode(f.name || "…")])]);
+      shown.forEach(function (r, ri) { tr.appendChild(valueCell(t, ri, f, r[f.id])); });
+      if (canAdd) { // 空白欄：點下去就新增一筆並開始輸入
+        tr.appendChild(el("td", { "class": "v ghost", "data-t": t.id, "data-r": String(rows.length), "data-f": f.id, title: "點一下新增一筆", text: f === t.fields[0] ? "＋" : "" }));
+      }
+      tb.appendChild(tr);
+    });
+    card.appendChild(tb);
+    if (rows.length >= MAXV) card.appendChild(el("button", { type: "button", "class": "more", "data-t": t.id,
+      text: expanded[t.id] ? "收合，只看前 " + MAXV + " 筆" : rows.length > MAXV ? "＋另外 " + (rows.length - MAXV) + " 筆（展開）" : "展開，新增更多筆" }));
+    if (expanded[t.id]) card.classList.add("wide");
+  }
+
+  // ================= ER 卡片（可直接編輯） =================
+  function keyText(f) { return String(f.key || "").replace(/\s/g, ""); }
+  function erCard(card, t) {
+    t.fields.forEach(function (f) {
+      var k = keyText(f), cls = isKey(f, "PK") ? "pk" : isKey(f, "FK") ? "fk" : isKey(f, "UK") ? "uk" : "none";
+      card.appendChild(el("div", { "class": "erow", id: "er-" + f.id, "data-f": f.id, title: f.note || "" }, [
+        el("span", { "class": "k " + cls, title: "點一下改鍵", text: k || "—" }),
+        el("span", { "class": "n" + (f.name && !NAME_RE.test(f.name) ? " bad" : ""), title: "點一下改欄位名", text: f.name || "…" }),
+        el("span", { "class": "t", title: "點一下改型別", text: f.type }),
+        el("button", { type: "button", "class": "fdel", title: "刪除欄位（按兩下）", "aria-label": "刪除欄位", text: "✕" }),
+        el("span", { "class": "lnk", title: "拖到另一張表＝建立關係（這個欄位當外鍵）" })
+      ]));
+    });
+    card.appendChild(el("button", { type: "button", "class": "addf", text: "＋ 欄位" }));
+  }
+  // 通用的就地編輯：在 host 裡放 input（或 select），Enter／離開＝存、Esc＝取消
+  function inlineEdit(host, opts) {
+    if (editing) editing.finish(true);
+    var orig = opts.value == null ? "" : String(opts.value);
+    var inp = opts.options ? selectEl(opts.options, orig, { "class": "cedit", "aria-label": opts.label || "修改" })
+      : el("input", { "class": "cedit", value: orig, spellcheck: "false", autocapitalize: "off", "aria-label": opts.label || "修改" });
+    host.textContent = ""; host.classList.add("editing"); host.appendChild(inp);
+    var done = false;
+    function finish(save) {
+      if (done) return; done = true; editing = null;
+      var v = opts.options ? inp.value : inp.value.trim();
+      host.classList.remove("editing");
+      if (save && v !== orig) opts.commit(v);
+      else host.textContent = opts.display ? opts.display(orig) : orig;
+      if (opts.after) opts.after(save);
+    }
+    editing = { finish: finish, inp: inp };
+    inp.addEventListener("keydown", function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      e.stopPropagation();
+    });
+    if (opts.options) inp.addEventListener("change", function () { finish(true); });
+    inp.addEventListener("blur", function () { finish(true); });
+    ["click", "mousedown"].forEach(function (ev) { inp.addEventListener(ev, function (e) { e.stopPropagation(); }); });
+    inp.focus(); if (inp.select) inp.select();
+  }
+  function edited() { syncForms(); changed(); }
+  function editTableName(t) {
+    var host = $("ec-" + t.id).querySelector(".ename");
+    inlineEdit(host, { value: t.name, label: "表名", display: function (v) { return v || "（未命名）"; }, commit: function (v) {
+      t.name = v; host.textContent = v || "（未命名）"; host.classList.toggle("bad", !!v && !NAME_RE.test(v)); edited(); renderInfo(selected);
+    } });
+  }
+  function editField(t, f, part) {
+    var row = $("er-" + f.id), host = row && row.querySelector("." + part); if (!host) return;
+    if (part === "n") inlineEdit(host, { value: f.name, label: "欄位名", display: function (v) { return v || "…"; }, commit: function (v) {
+      f.name = v; host.textContent = v || "…"; host.classList.toggle("bad", !!v && !NAME_RE.test(v)); edited(); renderInfo(selected);
+    } });
+    else if (part === "t") inlineEdit(host, { value: f.type, label: "型別", options: TYPES.map(function (x) { return [x, x]; }), commit: function (v) {
+      f.type = v; host.textContent = v; edited();
+    } });
+    else inlineEdit(host, { value: f.key || "", label: "鍵", options: KEYS, display: function (v) { return v.replace(/\s/g, "") || "—"; }, commit: function (v) {
+      f.key = v; edited(); rerender(); // 鍵會影響連線和顏色，整張重畫
+    } });
+  }
+  function addField(t) {
+    var nf = { id: uid("f"), name: "", type: "varchar", key: "", note: "" };
+    t.fields.push(nf); selField = nf.id; selected = t.id;
+    syncForms(); markDirty(); rerender();
+    editField(t, nf, "n");
+  }
+  function deleteField(t, f) {
+    t.fields.splice(t.fields.indexOf(f), 1);
+    st.rels.forEach(function (r) { if (r.fk === f.id) delete r.fk; });
+    if (selField === f.id) selField = null;
+    syncForms(); changed(); rerender();
+  }
+  function deleteTable(t) {
+    st.tables.splice(st.tables.indexOf(t), 1);
+    st.rels = st.rels.filter(function (r) { return r.a !== t.id && r.b !== t.id; });
+    delete st.samples[t.id];
+    selected = null; selField = null;
+    syncForms(); changed(); rerender();
+  }
+  function addTableIn(z) {
+    var t = { id: uid("t"), name: "", note: "", zone: z, fields: [{ id: uid("f"), name: "id", type: "bigint", key: "PK", note: "" }] };
+    // 放在這一區最後一張表的後面，表單裡的順序也跟著
+    var last = -1; st.tables.forEach(function (x, i) { if (zoneOf(x) === z) last = i; });
+    st.tables.splice(last < 0 ? st.tables.length : last + 1, 0, t);
+    selected = t.id; selField = null;
+    syncForms(); markDirty(); rerender();
+    editTableName(t);
+  }
+  function moveTable(id, z, beforeId) {
+    var t = tableById(id); if (!t) return;
+    t.zone = z;
+    st.tables.splice(st.tables.indexOf(t), 1);
+    var at = beforeId ? st.tables.indexOf(tableById(beforeId)) : -1;
+    if (at < 0) { st.tables.forEach(function (x, i) { if (zoneOf(x) === z) at = i + 1; }); if (at < 0) at = st.tables.length; }
+    st.tables.splice(at, 0, t);
+    syncForms(); changed(); rerender();
+  }
+  function createRel(A, B, f) {
+    var r = { id: uid("r"), a: A.id, b: B.id, kind: "||--o{", label: "", fk: f.id };
+    if (!isKey(f, "FK")) f.key = isKey(f, "PK") ? "PK, FK" : "FK";
+    st.rels.push(r); selected = B.id; selField = f.id;
+    syncForms(); changed(); rerender(); renderInfo(selected);
+    var inp = $("rl2-" + r.id); if (inp) inp.focus(); // 接著填關係的動詞
+  }
+
+  function buildMap(withSamples) {
+    links = mapLinks();
+    var editable = !withSamples;
+    var sizer = el("div", { "class": "ersizer" }), map = el("div", { "class": "ermap" + (withSamples ? " samples" : " editable") });
+    map.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg")).setAttribute("class", "elinks");
+    ZONES.forEach(function (z) {
+      var h = el("h3", null, [el("span", { text: z[1] }), el("small", { text: z[2] })]);
+      if (editable) h.appendChild(el("button", { type: "button", "class": "zadd", "data-z": String(z[0]), title: "在「" + z[1] + "」新增資料表", text: "＋" }));
+      var col = el("section", { "class": "ezone", "data-z": String(z[0]) }, [h]);
+      st.tables.filter(function (t) { return zoneOf(t) === z[0]; }).forEach(function (t) {
+        var hd = [el("span", { "class": "ename" + (t.name && !NAME_RE.test(t.name) ? " bad" : ""), title: editable ? "點一下改表名" : "", text: t.name || "（未命名）" }), el("span", { "class": "enote", text: shortNote(t.note) })];
+        if (editable) {
+          hd.unshift(el("span", { "class": "grip", draggable: "true", title: "拖到別區換分區，或拖到別張表上面換順序", text: "⠿" }));
+          hd.push(el("button", { type: "button", "class": "tdel", title: "刪除這張表（按兩下）", "aria-label": "刪除資料表", text: "✕" }));
+        }
+        var card = el("article", { "class": "ecard", id: "ec-" + t.id, "data-t": t.id, tabindex: "0", title: t.note || "" }, [el("div", { "class": "ehd" }, hd)]);
+        if (withSamples) sampleCard(card, t); else erCard(card, t);
+        col.appendChild(card);
+      });
+      map.appendChild(col);
+    });
+    sizer.appendChild(map);
+
+    map.addEventListener("click", function (e) {
+      if (spaceDown || justLinked) return; // 平移或剛拖完線，不算點擊
+      var tg = e.target, c = tg.closest(".ecard"), id = c ? c.getAttribute("data-t") : null, t = tableById(id);
+      if (withSamples) {
+        var more = tg.closest("button.more");
+        if (more) { var mt = more.getAttribute("data-t"); expanded[mt] = !expanded[mt]; selected = mt; rerender(); return; }
+        var rd = tg.closest("td.rdel");
+        if (rd) {
+          armDel(rd, function () {
+            var rows = st.samples[id] || []; rows.splice(Number(rd.getAttribute("data-r")), 1);
+            if (!rows.length) delete st.samples[id];
+            markDirty(); renderData(); rerender();
+          });
+          return;
+        }
+        var cell = tg.closest("td.v");
+        if (cell) { // 點值：選這張表（不切換掉）並開始輸入
+          if (selected !== id) { selected = id; focusTable(selected); }
+          if (dataTable !== id) { dataTable = id; try { localStorage.setItem(XKEY, id); } catch (e3) {} renderData(); }
+          startEdit(cell); return;
+        }
+      } else {
+        var za = tg.closest(".zadd"); if (za) { addTableIn(Number(za.getAttribute("data-z"))); return; }
+        if (t) {
+          var row = tg.closest(".erow"), f = row ? fieldById(t, row.getAttribute("data-f")) : null;
+          var b;
+          if ((b = tg.closest(".fdel")) && f) { armDel(b, function () { deleteField(t, f); }); return; }
+          if ((b = tg.closest(".tdel"))) { armDel(b, function () { deleteTable(t); }); return; }
+          if (tg.closest(".addf")) { addField(t); return; }
+          if (tg.closest(".ename")) { if (selected !== id) { selected = id; selField = null; focusTable(id); } editTableName(t); return; }
+          if (f) { // 點欄位：選取這一列（下方可改說明），點在名稱／型別／鍵上就直接改
+            selected = id; selField = f.id; focusTable(id);
+            var part = tg.closest(".n") ? "n" : tg.closest(".t") ? "t" : tg.closest(".k") ? "k" : null;
+            if (part) editField(t, f, part);
+            return;
+          }
+        }
+      }
+      selected = id && id !== selected ? id : null; selField = null;
+      focusTable(selected);
+      if (tab === "data" && id) { dataTable = id; try { localStorage.setItem(XKEY, id); } catch (e2) {} renderData(); } // 點卡片＝左邊切到這張表
+    });
+    map.addEventListener("keydown", function (e) {
+      var c = e.target.closest && e.target.closest(".ecard");
+      if (!c || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName) || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault(); var id = c.getAttribute("data-t"); selected = id !== selected ? id : null; selField = null; focusTable(selected);
+    });
+    map.addEventListener("mouseover", function (e) {
+      if (selected || dragging || linking || dragT) return;
+      var c = e.target.closest(".ecard"); focusTable(c ? c.getAttribute("data-t") : null, true);
+    });
+    map.addEventListener("mouseleave", function () { if (!selected && !linking) focusTable(null); });
+
+    if (editable) {
+      // ---- 拖 ⠿ 換分區／順序（HTML5 拖放）----
+      map.addEventListener("dragstart", function (e) {
+        var g = e.target.closest && e.target.closest(".grip"); if (!g) { e.preventDefault(); return; }
+        var c = g.closest(".ecard"); dragT = c.getAttribute("data-t");
+        try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragT); e.dataTransfer.setDragImage(c, 14, 14); } catch (x) {}
+        c.classList.add("dragging");
+      });
+      map.addEventListener("dragover", function (e) {
+        if (!dragT) return;
+        var zEl = e.target.closest && e.target.closest(".ezone"); if (!zEl) return;
+        e.preventDefault(); clearDrop(map);
+        var c = e.target.closest(".ecard");
+        if (c && c.getAttribute("data-t") !== dragT) c.classList.add("dropbefore"); else zEl.classList.add("dropin");
+      });
+      map.addEventListener("drop", function (e) {
+        if (!dragT) return; e.preventDefault();
+        var zEl = e.target.closest(".ezone"), c = e.target.closest(".ecard"), id = dragT; dragT = null; clearDrop(map);
+        if (zEl) moveTable(id, Number(zEl.getAttribute("data-z")), c && c.getAttribute("data-t") !== id ? c.getAttribute("data-t") : null);
+      });
+      map.addEventListener("dragend", function () { dragT = null; clearDrop(map); var d = map.querySelector(".dragging"); if (d) d.classList.remove("dragging"); });
+      // ---- 從欄位右側的 ● 拖線到另一張表＝建立關係 ----
+      map.addEventListener("mousedown", function (e) {
+        var hnd = e.target.closest(".lnk"); if (!hnd || spaceDown || e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        if (editing) editing.finish(true);
+        var row = hnd.closest(".erow"), c = hnd.closest(".ecard");
+        var p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("class", "temp");
+        map.querySelector("svg.elinks").appendChild(p);
+        linking = { t: c.getAttribute("data-t"), f: row.getAttribute("data-f"), row: row, path: p, map: map };
+        map.classList.add("linking");
+      });
+    }
+    if (window.ResizeObserver) new ResizeObserver(function () { drawLinks(); }).observe(map);
+    return sizer;
+  }
+  var dragT = null, linking = null, justLinked = false;
+  function clearDrop(map) { Array.prototype.forEach.call(map.querySelectorAll(".dropbefore, .dropin, .droptarget"), function (n) { n.classList.remove("dropbefore", "dropin", "droptarget"); }); }
+  function mapPoint(map, x, y) { var b = map.getBoundingClientRect(), z = curZ || 1; return { x: (x - b.left) / z, y: (y - b.top) / z }; }
+  window.addEventListener("mousemove", function (e) {
+    if (!linking) return;
+    var vr = view.getBoundingClientRect(); // 拖到預覽區邊緣時自動捲動，才拖得到畫面外的表
+    if (e.clientY > vr.bottom - 28) view.scrollTop += 14; else if (e.clientY < vr.top + 28) view.scrollTop -= 14;
+    if (e.clientX > vr.right - 28) view.scrollLeft += 14; else if (e.clientX < vr.left + 28) view.scrollLeft -= 14;
+    var map = linking.map, r = linking.row.getBoundingClientRect(), s = mapPoint(map, r.right, r.top + r.height / 2), p = mapPoint(map, e.clientX, e.clientY);
+    var mx = (s.x + p.x) / 2;
+    linking.path.setAttribute("d", "M" + s.x + " " + s.y + " C" + mx + " " + s.y + " " + mx + " " + p.y + " " + p.x + " " + p.y);
+    clearDrop(map);
+    var under = document.elementFromPoint(e.clientX, e.clientY), c = under && under.closest && under.closest(".ecard");
+    if (c && c.getAttribute("data-t") !== linking.t) c.classList.add("droptarget");
+  });
+  window.addEventListener("mouseup", function (e) {
+    if (!linking) return;
+    var L = linking; linking = null; justLinked = true; setTimeout(function () { justLinked = false; }, 0);
+    L.path.remove(); L.map.classList.remove("linking"); clearDrop(L.map);
+    var under = document.elementFromPoint(e.clientX, e.clientY), c = under && under.closest && under.closest(".ecard");
+    if (!c || c.getAttribute("data-t") === L.t) return; // 放在空白處或同一張表：取消
+    var B = tableById(L.t), A = tableById(c.getAttribute("data-t")), f = fieldById(B, L.f);
+    if (A && B && f) createRel(A, B, f);
+  });
+
+  function drawLinks() {
+    var map = view.querySelector(".ermap"); if (!map) return;
+    var svg = map.querySelector("svg.elinks");
+    Array.prototype.forEach.call(svg.querySelectorAll("path:not(.temp)"), function (n) { n.remove(); });
+    var z = curZ || 1, box = map.getBoundingClientRect();
+    function R(n) { var r = n.getBoundingClientRect(); return { l: (r.left - box.left) / z, r: (r.right - box.left) / z, y: (r.top + r.height / 2 - box.top) / z }; }
+    links.forEach(function (L, i) {
+      var ca = $("ec-" + L.B.id), cb = $("ec-" + L.A.id); if (!ca || !cb) return;
+      var ka = R(ca), kb = R(cb);
+      var ya = L.fk && $("er-" + L.fk.id) ? R($("er-" + L.fk.id)).y : R(ca.firstChild).y;
+      var yb = L.pk && $("er-" + L.pk.id) ? R($("er-" + L.pk.id)).y : R(cb.firstChild).y, d;
+      if (ca === cb) { // 自己參照自己：右側小圈
+        d = "M" + ka.r + " " + ya + " C" + (ka.r + 30) + " " + ya + " " + (ka.r + 30) + " " + yb + " " + ka.r + " " + yb;
+      } else if (Math.abs(ka.l - kb.l) < 4) { // 同一欄：在右側繞過去
+        var off = 18 + (i % 4) * 6;
+        d = "M" + ka.r + " " + ya + " C" + (ka.r + off) + " " + ya + " " + (ka.r + off) + " " + yb + " " + ka.r + " " + yb;
+      } else {
+        var lr = ka.l < kb.l, x1 = lr ? ka.r : ka.l, x2 = lr ? kb.l : kb.r, mx = (x1 + x2) / 2;
+        d = "M" + x1 + " " + ya + " C" + mx + " " + ya + " " + mx + " " + yb + " " + x2 + " " + yb;
+      }
+      var p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", d); p.setAttribute("data-i", String(i));
+      svg.insertBefore(p, svg.firstChild);
+    });
+    if (selected) highlight(selected);
+  }
+  // 範例資料：子表外鍵的值＝父表主鍵的值 → 兩格都標黃（只看卡片上顯示得到的筆數）
+  function sv(x) { return x === undefined || x === null ? "" : String(x).trim(); }
+  function markValues(L) {
+    if (!L.fk || !L.pk) return;
+    var kids = (st.samples[L.B.id] || []).slice(0, shownCount(L.B)), pars = (st.samples[L.A.id] || []).slice(0, shownCount(L.A));
+    kids.forEach(function (r, ri) {
+      var v = sv(r[L.fk.id]); if (!v) return;
+      pars.forEach(function (p, pi) {
+        if (sv(p[L.pk.id]) !== v) return;
+        [$("sv-" + L.B.id + "-" + ri + "-" + L.fk.id), $("sv-" + L.A.id + "-" + pi + "-" + L.pk.id)].forEach(function (n) { if (n) n.classList.add("hl"); });
+      });
+    });
+  }
+  var KIND_TXT = {};
+  KINDS.forEach(function (k) { KIND_TXT[k[0]] = k[1]; });
+  // 只處理畫面上的亮暗，不碰下方資訊條（重畫連線時呼叫，不會打斷正在打字的說明框）
+  function highlight(id, preview) {
+    var map = view.querySelector(".ermap"); if (!map) return;
+    map.classList.toggle("focus", !!id);
+    Array.prototype.forEach.call(map.querySelectorAll(".ecard.on, .ecard.sel, .erow.hl, .erow.fsel, td.hl, path.on"), function (n) { n.classList.remove("on", "sel", "hl", "fsel"); });
+    if (!id || !$("ec-" + id)) return;
+    $("ec-" + id).classList.add("on"); if (!preview) $("ec-" + id).classList.add("sel");
+    if (!preview && selField && $("er-" + selField) && !map.classList.contains("samples")) $("er-" + selField).classList.add("fsel");
+    links.forEach(function (L, i) {
+      if (L.A.id !== id && L.B.id !== id) return;
+      [L.A, L.B].forEach(function (t) { var c = $("ec-" + t.id); if (c) c.classList.add("on"); });
+      if (map.classList.contains("samples")) markValues(L);
+      else [L.fk, L.pk].forEach(function (f) { var n = f && $("er-" + f.id); if (n) n.classList.add("hl"); });
+      var p = map.querySelector('path[data-i="' + i + '"]'); if (p) p.classList.add("on");
+    });
+  }
+  function infoBusy() { var a = document.activeElement; return !!(a && $("erinfo").contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); }
+  function renderInfo(id, preview) {
+    var info = $("erinfo"); info.textContent = "";
+    var editMode = tab === "er" && !preview;
+    if (!id) {
+      info.appendChild(el("span", { "class": "dim", text: tab === "data"
+        ? "點一張表，會亮起和它有關的表：外鍵的值和它指向的主鍵值相同的格子標黃。再點一次或點空白處取消。"
+        : "點一張表，會亮起和它有關的表，並在這裡編輯它的說明和關係。黃色＝外鍵欄位和它指向的主鍵。再點一次或點空白處取消。" }));
+      return;
+    }
+    var me = tableById(id); if (!me) return;
+    var ttl = el("div", { "class": "ttl" }, [el("code", { text: me.name || "（未命名）" })]);
+    if (!editMode && me.note) ttl.appendChild(el("span", { "class": "dim", text: "　" + me.note }));
+    info.appendChild(ttl);
+    if (editMode) {
+      var tn = el("textarea", { "class": "inote", rows: "2", "aria-label": "表說明", placeholder: "這張表存什麼（中文）", value: me.note || "" });
+      tn.addEventListener("input", function () {
+        me.note = tn.value; markDirty();
+        var c = $("ec-" + me.id); if (c) { c.title = me.note; c.querySelector(".enote").textContent = shortNote(me.note); }
+      });
+      tn.addEventListener("change", function () { syncForms(); changed(); });
+      info.appendChild(el("label", { "class": "ilab" }, [el("span", { text: "表說明" }), tn]));
+      var f = fieldById(me, selField);
+      if (f) {
+        var fn = el("textarea", { "class": "inote", rows: "2", "aria-label": "欄位說明", placeholder: "這個欄位存什麼、有什麼限制", value: f.note || "" });
+        fn.addEventListener("input", function () { f.note = fn.value; markDirty(); var r = $("er-" + f.id); if (r) r.title = f.note; });
+        fn.addEventListener("change", function () { syncForms(); changed(); });
+        info.appendChild(el("label", { "class": "ilab" }, [el("span", { text: "欄位 " + (f.name || "…") + " 的說明" }), fn]));
+      }
+    }
+    var rows = [];
+    links.forEach(function (L) {
+      if (L.A.id !== id && L.B.id !== id) return;
+      var via = L.fk ? L.B.name + "." + L.fk.name : "（找不到外鍵欄位）";
+      var other = L.A.id === id ? L.B : L.A, note = "靠 " + via + (L.A.id === L.B.id ? "" : other === L.A ? "（本表指向它）" : "（它指向本表）");
+      var li = el("li");
+      li.appendChild(el("code", { text: L.A.name }));
+      if (editMode) {
+        var ks = selectEl(KINDS, L.r.kind, { "aria-label": "對應關係" });
+        ks.addEventListener("change", function () { L.r.kind = ks.value; syncForms(); changed(); });
+        var lb = el("input", { id: "rl2-" + L.r.id, value: L.r.label || "", placeholder: "動詞，例如「測試」", "aria-label": "關係說明" });
+        lb.addEventListener("input", function () { L.r.label = lb.value; changed(); });
+        lb.addEventListener("change", syncForms);
+        var del = el("button", { type: "button", "class": "x", title: "刪除這條關係（按兩下）", "aria-label": "刪除關係", text: "✕" });
+        del.addEventListener("click", function () { armDel(del, function () {
+          st.rels.splice(st.rels.indexOf(L.r), 1); syncForms(); changed(); rerender(); renderInfo(selected);
+        }); });
+        li.appendChild(ks); li.appendChild(el("code", { text: L.B.name })); li.appendChild(lb);
+        li.appendChild(el("span", { "class": "dim", text: note })); li.appendChild(del);
+      } else {
+        li.appendChild(document.createTextNode(" " + (KIND_TXT[L.r.kind] || L.r.kind) + " "));
+        li.appendChild(el("code", { text: L.B.name }));
+        li.appendChild(document.createTextNode((L.r.label ? "：" + L.r.label : "") + "　"));
+        li.appendChild(el("span", { "class": "dim", text: note }));
+      }
+      rows.push(li);
+    });
+    info.appendChild(rows.length ? el("ul", null, rows) : el("span", { "class": "dim", text: editMode ? "這張表還沒有任何關係。從欄位右側的 ● 拖一條線到另一張表就能建立。" : "這張表還沒有任何關係。" }));
+  }
+  function focusTable(id, preview) { highlight(id, preview); renderInfo(id, preview); }
 
   var FACE = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif';
   var BRANCH = ["#a020c8", "#2f7fd6", "#17956a", "#d4761f", "#c8336a", "#6b5bd6"];
@@ -616,11 +2587,10 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
       var label = q(n.text) || (depth === 0 ? "中心主題" : "…");
       var kids = [];
       n.children.forEach(function (c, i) {
-        if (!q(c.text) && !c.children.length) return;
         kids.push(prep(c, depth + 1, depth === 0 ? BRANCH[kids.length % BRANCH.length] : color));
       });
       var w = textW(label, fontFor(depth)) + (depth === 0 ? BOXPX * 2 : 0);
-      return { label: label, w: w, depth: depth, kids: kids, color: color, empty: !q(n.text) };
+      return { id: n.id, label: label, w: w, depth: depth, kids: kids, color: color, empty: !q(n.text) };
     }
     var root = prep(st.mind, 0, BRANCH[0]);
     var nextY = 0;
@@ -652,12 +2622,17 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
     });
     nodes.forEach(function (n) {
       var y = n.y + oy;
+      // 每個節點包成一組，帶座標給「在圖上修改」用；透明的 mhit 是點擊範圍，選取時加框
+      out.push('<g class="mnode' + (n.id === mindSel ? " sel" : "") + '" data-id="' + esc(n.id || "") + '" data-x="' + n.x + '" data-y="' + y + '" data-w="' + n.w + '" data-d="' + n.depth + '">');
       if (n.depth === 0) {
         out.push('<rect x="' + n.x + '" y="' + (y - BOXH / 2) + '" width="' + n.w + '" height="' + BOXH + '" rx="7" style="fill:var(--root-bg)"/>');
         out.push('<text x="' + (n.x + n.w / 2) + '" y="' + y + '" text-anchor="middle" dominant-baseline="central" style="font:' + fontFor(0).replace(/"/g, "'") + ';fill:var(--root-ink)">' + esc(n.label) + "</text>");
       } else {
         out.push('<text x="' + n.x + '" y="' + y + '" dominant-baseline="central" style="font:' + fontFor(n.depth).replace(/"/g, "'") + ";fill:var(" + (n.empty ? "--faint" : "--ink") + ')">' + esc(n.label) + "</text>");
       }
+      if (n.depth === 0) out.push('<rect class="mhit" x="' + (n.x - 3) + '" y="' + (y - BOXH / 2 - 3) + '" width="' + (n.w + 6) + '" height="' + (BOXH + 6) + '" rx="9"/>');
+      else out.push('<rect class="mhit" x="' + (n.x - 7) + '" y="' + (y - 15) + '" width="' + (n.w + 14) + '" height="30" rx="6"/>');
+      out.push("</g>");
     });
     out.push("</svg>");
     return out.join("");
@@ -683,7 +2658,19 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
       fontFamily: "Noto Sans TC, PingFang TC, Microsoft JhengHei, sans-serif" });
     return true;
   }
+  var curZ = 1;
+  function content() { return view.querySelector(".ersizer") || view.querySelector("svg"); } // 縮放／滾輪的對象
   function applyZoom() {
+    var map = view.querySelector(".ermap");
+    if (map) { // 資料地圖：transform 縮放，外層 sizer 撐出捲動範圍；連線座標用未縮放的值，所以不用重畫
+      var mw = map.offsetWidth, mh = map.offsetHeight;
+      var mz = zoom === null ? Math.min(1.4, Math.max(0.2, (view.clientWidth - 4) / mw)) : zoom;
+      map.style.transform = "scale(" + mz + ")";
+      map.parentNode.style.width = Math.ceil(mw * mz) + "px"; map.parentNode.style.height = Math.ceil(mh * mz) + "px";
+      curZ = mz;
+      $("zoomv").textContent = zoom === null ? "符合" : Math.round(zoom * 100) + "%";
+      return;
+    }
     var svg = view.querySelector("svg"); if (!svg) return;
     var vb = svg.viewBox && svg.viewBox.baseVal;
     var w = vb && vb.width ? vb.width : svg.getBoundingClientRect().width;
@@ -692,22 +2679,43 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
     $("zoomv").textContent = zoom === null ? "符合" : Math.round(zoom * 100) + "%";
   }
   function currentScale() {
+    if (view.querySelector(".ermap")) return curZ;
     var svg = view.querySelector("svg");
     if (!svg || !svg.viewBox.baseVal.width) return 1;
     return svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
   }
   var lastTab = null;
   async function render() {
-    var g = tab === "er" ? genER() : genMind(), my = ++seq, thisTab = tab;
-    view.classList.toggle("paper", thisTab === "er");
+    var g = tab === "mind" ? genMind() : genER(), my = ++seq, thisTab = tab;
+    var asMap = (thisTab === "er" && erstyle === "map") || thisTab === "data";
+    view.classList.toggle("paper", thisTab === "er" && erstyle === "mermaid"); // Mermaid ER 維持白底黑字
+    view.classList.toggle("codemode", thisTab === "er" && erstyle === "code");
+    view.classList.toggle("mapdark", asMap);
     $("mm").textContent = g.text;
     errBox.textContent = g.problems.length ? "還不能畫進圖裡的部分：\n• " + g.problems.join("\n• ") : "";
     errBox.hidden = !g.problems.length;
+    if (thisTab === "er" && erstyle === "code") { lastTab = thisTab; renderCode(); return; }
+    if (asMap && !g.empty) {
+      if (editing) { scheduleRender(400); return; } // 正在圖上輸入：晚點再重畫，不要洗掉輸入框
+      var keepX = view.scrollLeft, keepY = view.scrollTop;
+      view.innerHTML = ""; view.appendChild(buildMap(thisTab === "data")); lastTab = thisTab;
+      applyZoom(); drawLinks();
+      view.scrollLeft = keepX; view.scrollTop = keepY; // 編輯時重畫不要跳回左上角
+      if (selected && !$("ec-" + selected)) { selected = null; selField = null; }
+      highlight(selected);
+      if (!infoBusy()) renderInfo(selected); // 正在下方說明框打字時不重建它
+      return;
+    }
+    if (thisTab === "mind" && mstyle === "tree") { // 樹狀圖自己畫，不需要 Mermaid
+      if (editing) { scheduleRender(400); return; } // 正在節點上打字：晚點再重畫
+      var kx = view.scrollLeft, ky = view.scrollTop;
+      if (mindSel && !mfind(mindSel)) mindSel = null;
+      view.innerHTML = '<div class="mwrap">' + treeSvg() + "</div>"; lastTab = thisTab; applyZoom();
+      view.scrollLeft = kx; view.scrollTop = ky;
+      return;
+    }
     if (!window.mermaid) { view.innerHTML = '<p class="empty">圖表元件載入失敗，請重新整理頁面。</p>'; return; }
     if (g.empty) { view.innerHTML = ""; view.appendChild(el("p", { "class": "empty", text: g.emptyMsg })); lastTab = thisTab; return; }
-    if (thisTab === "mind" && mstyle === "tree") {
-      view.innerHTML = treeSvg(); lastTab = thisTab; applyZoom(); return;
-    }
     initMermaid();
     var id = "dg" + my;
     try {
@@ -733,11 +2741,12 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
   window.addEventListener("resize", function () { if (zoom === null) applyZoom(); });
   // ---- 滾輪縮放：以滑鼠所在位置為中心；觸控板雙指捏合（ctrlKey）也走這裡 ----
   view.addEventListener("wheel", function (e) {
-    var svg = view.querySelector("svg"); if (!svg) return;
-    e.preventDefault(); // 不讓預覽區或整頁捲動，也擋掉瀏覽器自己的 Ctrl+滾輪縮放
+    var svg = content(); if (!svg) return;
+    if (!e.ctrlKey && !e.metaKey) return; // 沒按 Ctrl（Mac 也可用 ⌘）：照一般方式上下捲動
+    e.preventDefault(); // 按著 Ctrl：縮放圖，也擋掉瀏覽器自己的 Ctrl+滾輪整頁縮放
     var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1);
     var old = zoom === null ? currentScale() : zoom;
-    var nz = Math.min(3, Math.max(0.2, old * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015))));
+    var nz = Math.min(3, Math.max(0.2, old * Math.exp(-dy * (Math.abs(dy) < 20 ? 0.01 : 0.0015)))); // 觸控板捏合的量小、滑鼠滾輪一格約 100，速度分開算
     if (Math.abs(nz - old) < 1e-4) return;
     var vr = view.getBoundingClientRect(), sr = svg.getBoundingClientRect();
     var px = (e.clientX - sr.left) / old, py = (e.clientY - sr.top) / old; // 滑鼠下的點（未縮放座標）
@@ -767,7 +2776,7 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
     if (saving) { s.className = "chip"; s.textContent = "儲存中…"; btn.disabled = true; return; }
     if (isDirty()) { s.className = "chip dirty"; s.textContent = "有未儲存的修改"; }
     else { s.className = "chip ok"; s.textContent = "已儲存"; }
-    btn.disabled = !isDirty();
+    btn.disabled = !art || !isDirty();
   }
   function buildHtml(state) {
     var json = JSON.stringify(state).replace(/</g, "\\u003c");
@@ -783,11 +2792,12 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
       + "</body></html>";
   }
   async function save() {
-    if (readOnly || saving || !isDirty()) return;
+    if (!art || readOnly || saving || !isDirty()) return;
     saving = true; updateStatus(); writeDraft();
     var next = norm(st); next.savedAt = new Date().toISOString();
+    // 獨立版：存在這個瀏覽器的 localStorage
     try { localStorage.setItem(LKEY, JSON.stringify(next)); } catch (e) {
-      saving = false; updateStatus(); $("status").textContent = "瀏覽器不允許儲存，請用「匯出」備份"; return;
+      saving = false; updateStatus(); $("status").textContent = "瀏覽器不允許儲存，請用「檔案 → 存檔」存成 JSON"; return;
     }
     clearDraft(); saved = clone(next); savedAt = next.savedAt; saving = false; updateStatus(); return;
     try {
@@ -872,9 +2882,13 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
   function stamp() { var d = new Date(), z = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()); }
   async function download(fmt) {
     if (!dl) return;
-    var base = (tab === "er" ? "er-diagram" : "mindmap") + "-" + stamp(), file, data;
+    var base = (tab === "mind" ? "心智圖" : "ER圖") + "-" + stamp(), file, data;
     try {
-      if (fmt === "md") {
+      if (fmt === "code") {
+        if (!codeBox) { dlMsg("請先切到「程式碼」。"); return; }
+        file = "models-" + stamp() + (codeLang === "cs" ? ".cs" : ".py");
+        data = codeBox.querySelector("textarea").value;
+      } else if (fmt === "md") {
         file = base + ".md";
         data = "```mermaid\n" + $("mm").textContent + "```\n";
       } else {
@@ -898,35 +2912,24 @@ pre.code { font-family: var(--font-code); font-size: 12.5px; background: var(--f
 
   // ---- start ----
   initMermaid();
-  renderTables(); renderRels(); renderMind(); $("notes").value = st.notes; updateStatus();
+  renderTables(); renderRels(); renderMind(); renderData(); $("notes").value = st.notes; updateStatus();
   setTab(tab);
   setStyle(mstyle);
-  // 獨立版：瀏覽器原生下載
-  function saveFile(name, data) {
-    var blob = data instanceof Blob ? data : new Blob([data], { type: "text/plain;charset=utf-8" });
+  applyLayout();
+  // 獨立版：沒有 claude.ai 的能力；下載用瀏覽器原生方式，Google Drive 不提供
+  art = { publish: function () { return Promise.resolve(); } }; // 讓狀態顯示「可儲存」；實際存在 localStorage
+  dl = { save: function (o) {
+    var blob = o.data instanceof Blob ? o.data : new Blob([o.data], { type: "text/plain;charset=utf-8" });
     var a = document.createElement("a"), url = URL.createObjectURL(blob);
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    a.href = url; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     return Promise.resolve();
-  }
-  dl = { save: function (o) { return saveFile(o.filename, o.data); } };
+  } };
   $("dl").hidden = false;
-  $("export").addEventListener("click", function () {
-    saveFile("design-board-" + stamp() + ".json", JSON.stringify(norm(st), null, 2));
-  });
-  $("import").addEventListener("click", function () { $("import-file").click(); });
-  $("import-file").addEventListener("change", function () {
-    var f = this.files && this.files[0]; this.value = ""; if (!f) return;
-    f.text().then(function (txt) {
-      var o = JSON.parse(txt);
-      if (!o || !Array.isArray(o.tables) || !Array.isArray(o.rels)) throw new Error("format");
-      st = clone(o); changed(); renderAll();
-      showBanner("已匯入「" + f.name + "」，還沒儲存。", "好", function () {}, "復原", function () { st = clone(saved); clearDraft(); renderAll(); });
-    }).catch(function () { showBanner("這個檔案不是設計草稿板匯出的 JSON。", "好", function () {}, "關閉", function () {}); });
-  });
-  $("new").addEventListener("click", function () {
+  $("mi-new").addEventListener("click", function () {
+    $("menu-file-pop").hidden = true;
     var before = clone(st);
-    st = clone({}); changed(); renderAll();
+    st = clone({}); selected = null; selField = null; mindSel = null; changed(); renderAll();
     showBanner("已清空成空白草稿，還沒儲存。", "好", function () {}, "復原", function () { st = before; changed(); renderAll(); });
   });
   updateStatus();
