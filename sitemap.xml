@@ -420,4 +420,25 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/soundcheck.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/soundcheck.html"/>
   </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html</loc>
+    <lastmod>2026-12-25</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html"/>
+  </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=zh</loc>
+    <lastmod>2026-12-25</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html"/>
+  </url>
+  <url>
+    <loc>https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=en</loc>
+    <lastmod>2026-12-25</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://geraldwang-spec.github.io/encoder-toolbox/linked-list.html"/>
+  </url>
 </urlset>

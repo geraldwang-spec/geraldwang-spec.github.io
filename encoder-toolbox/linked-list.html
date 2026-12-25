@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<script>(function(){try{var q=new URLSearchParams(location.search),t=q.get("theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);if(q.get("embed")==="1")document.documentElement.classList.add("embed");}catch(e){}})();</script>
+<meta charset="utf-8">
+<script src="i18n.js"></script><script src="i18n/linked-list.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>環狀雙向串列動畫</title>
+<meta name="description" content="一行一行看環狀雙向串列的 next、prev 怎麼改：連續加入、插到最前面或最後面、移除，以及漏改一個指標會發生什麼事。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="bench.css?v=20261102">
+<style>
+/* next 用網站的藍色（--res），prev 用橘色（--hi），黃底是這一步改到的地方 */
+:root{--next:var(--res);--prev:var(--hi);--hot:#ffe27a}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--hot:#5e4f12}}
+:root[data-theme="dark"]{--hot:#5e4f12}
+.g{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px 24px}
+.g>div{min-width:0}
+#pic{display:block;width:100%;height:auto;background:var(--chip);border-radius:8px}
+#pic text{font-family:var(--f-mono)}
+pre{margin:0;overflow-x:auto;font:400 14px/1.6 var(--f-mono);font-variant-ligatures:none}
+#code span{display:block;padding:3px 10px;border-radius:4px;white-space:pre;min-width:max-content}
+#code .on{background:var(--hot);font-weight:600}
+#code .todo{color:var(--muted)}
+#say{min-height:6.8em;margin:12px 0}
+.walk{margin-top:10px;font:400 14px/1.7 var(--f-mono)}
+.n{color:var(--next)} .p{color:var(--prev)}
+#tabs .chipbtn,.ctl .chipbtn{min-height:36px;font-family:var(--f-body);font-size:14px}
+#play{border-color:var(--res);color:var(--res);font-weight:700}
+.chipbtn:disabled{opacity:.45;cursor:default}
+@media (max-width:680px){.g{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:no-preference){.new{stroke-dasharray:1;animation:d .9s ease-out}@keyframes d{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="backlink" href="./#learn">← 回到工具站</a>
+  <header>
+    <h1>環狀雙向串列動畫</h1>
+    <p class="muted">選一種操作，按「播放」或用左右方向鍵一步一步看。黃色是這一步執行的程式和改到的指標，粗線是剛接上的箭頭。</p>
+  </header>
+
+  <div class="panel">
+    <div class="row" id="tabs" role="group" aria-label="選擇操作"></div>
+    <div class="g">
+      <div>
+        <svg id="pic" viewBox="0 0 640 440" role="img" aria-label="節點與 next、prev 箭頭"></svg>
+        <div class="walk"><div class="n"><span>沿 next 走：</span><b id="wf"></b></div><div class="p"><span>沿 prev 走：</span><b id="wb"></b></div></div>
+      </div>
+      <div>
+        <pre id="code"></pre>
+        <p id="say" aria-live="polite"></p>
+        <div class="row ctl"><button type="button" class="chipbtn" id="back">上一步</button><button type="button" class="chipbtn" id="play">播放</button><button type="button" class="chipbtn" id="fwd">下一步</button><button type="button" class="chipbtn" id="again">重來</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>root 是什麼</h2>
+    <ul>
+      <li>root 是不放資料的起點：root-&gt;next 是當下的頭，root-&gt;prev 是當下的尾。</li>
+      <li>空的時候前後都指向自己，所以加第一個和加後面的都用同一段程式，不用判斷 NULL。</li>
+      <li>走訪從 root-&gt;next 開始，走回 root 就停。</li>
+      <li>插入一個節點一定剛好改 4 個指標，測試時 next 和 prev 兩個方向都要走一次。</li>
+    </ul>
+  </div>
+
+  <div class="two">
+    <div class="panel"><h2>C 程式</h2><pre>typedef struct link {
+    struct link *next;
+    struct link *prev;
+} link_t;
+
+/* root 使用前一定要先呼叫：空的環，前後都指向自己 */
+void init_link(link_t *l)
+{
+    l-&gt;next = l;
+    l-&gt;prev = l;
+}
+
+/* 接到最後面 */
+bool link_add_last(link_t *root, link_t *n)
+{
+    if (root == NULL || n == NULL) return false;
+    link_t *old = root-&gt;prev;
+    n-&gt;prev = old;
+    n-&gt;next = root;
+    old-&gt;next = n;
+    root-&gt;prev = n;
+    return true;
+}
+
+/* 插到最前面 */
+bool link_add_first(link_t *root, link_t *n)
+{
+    if (root == NULL || n == NULL) return false;
+    link_t *old = root-&gt;next;
+    n-&gt;prev = root;
+    n-&gt;next = old;
+    root-&gt;next = n;
+    old-&gt;prev = n;
+    return true;
+}
+
+/* 拿掉 */
+void link_remove(link_t *n)
+{
+    n-&gt;prev-&gt;next = n-&gt;next;
+    n-&gt;next-&gt;prev = n-&gt;prev;
+    init_link(n);
+}</pre></div>
+    <div class="panel"><h2>使用範例</h2><pre>typedef struct {
+    link_t ff;      /* 本體，不是指標，放第一個 */
+    int    c;
+} other_t;
+
+static link_t  root;
+static other_t a = { .c = 10 };
+static other_t b = { .c = 20 };
+
+init_link(&amp;root);
+link_add_last(&amp;root, &amp;a.ff);
+link_add_last(&amp;root, &amp;b.ff);
+
+for (link_t *p = root.next; p != &amp;root; p = p-&gt;next) {
+    other_t *o = (other_t *)p;
+    printf("%d\r\n", o-&gt;c);   /* 10、20 */
+}</pre>
+      <p class="cap">link_t 放在結構的第一個成員，兩者位址相同，才能轉回自己的型別。走訪途中不要移除節點；中斷裡也不要加入或移除。</p></div>
+  </div>
+</div>
+<script>{
+const $=i=>document.getElementById(i),tr=s=>window.I18N?I18N.t(s):s;
+const ring=(...o)=>{const s={};['root','B','A','C'].forEach(k=>s[k]={next:null,prev:null});o.forEach((k,i)=>{s[k].next=o[(i+1)%o.length];s[k].prev=o[(i+o.length-1)%o.length]});return s};
+// 每一步：[程式, 說明, 改哪些指標 [節點, 欄位, 新值]]
+const scenes=[
+{t:'連續加入（同一段程式）',loop:5,w:146,x:{root:80,A:240,B:400,C:560},s:ring('root'),tag:{A:'n'},show:['root','A','B','C'],intro:'環是空的。用同一個 link_add_last，依序加入 A、B、C，程式一個字都不用改。',steps:[
+ ['link_t *old = root->prev;','第 1 次呼叫，加入 A。環是空的，root 的前一個就是 root 自己，所以 old 是 root。',[],{root:'old'}],
+ ['n->prev = old;','第 1 次呼叫：A 的前面接到 old，也就是 root。',[['A','prev','root']]],
+ ['n->next = root;','第 1 次呼叫：A 的後面接回 root。',[['A','next','root']]],
+ ['old->next = n;','第 1 次呼叫：old 是 root，所以 root 的後面改成 A。',[['root','next','A']]],
+ ['root->prev = n;','第 1 次呼叫：root 的前面改成 A。A 加好了。',[['root','prev','A']]],
+ ['','第 2 次呼叫，加入 B，回到第一行。這次 root 的前一個是 A，所以 old 是 A。',[],{root:'',A:'old',B:'n'}],
+ ['','第 2 次呼叫：B 的前面接到 old，也就是 A。',[['B','prev','A']]],
+ ['','第 2 次呼叫：B 的後面接回 root。',[['B','next','root']]],
+ ['','第 2 次呼叫：old 是 A，所以 A 的後面改成 B。',[['A','next','B']]],
+ ['','第 2 次呼叫：root 的前面改成 B。B 加好了。',[['root','prev','B']]],
+ ['','第 3 次呼叫，加入 C，再回到第一行。這次 root 的前一個是 B，所以 old 是 B。',[],{A:'',B:'old',C:'n'}],
+ ['','第 3 次呼叫：C 的前面接到 old，也就是 B。',[['C','prev','B']]],
+ ['','第 3 次呼叫：C 的後面接回 root。',[['C','next','root']]],
+ ['','第 3 次呼叫：old 是 B，所以 B 的後面改成 C。A 完全沒有動到。',[['B','next','C']]],
+ ['','第 3 次呼叫：root 的前面改成 C。三次跑的都是同樣五行，只有 old 和 n 指到的對象不同。',[['root','prev','C']]]]},
+{t:'插到最前面',s:ring('root','A'),tag:{B:'n'},show:['root','B','A'],intro:'環裡已經有 A，現在要把 B 插到 root 和 A 中間。B 的指標還沒設定。',steps:[
+ ['link_t *old = root->next;','root 的下一個是 A，所以 old 就是 A。先記住它，後面就不怕找不到。',[],{A:'old'}],
+ ['n->prev = root;','B 的前面接到 root。',[['B','prev','root']]],
+ ['n->next = old;','B 的後面接到 A。到這裡只改了 B 自己，原本的環還沒動。',[['B','next','A']]],
+ ['root->next = n;','root 的後面從 A 改成 B。',[['root','next','B']]],
+ ['old->prev = n;','A 的前面從 root 改成 B。這行就是 root->next->prev = n 的意思。四個指標都改好了，兩個方向都走得通。',[['A','prev','B']]]]},
+{t:'插到最後面',x:{root:100,A:320,B:540},s:ring('root','A'),tag:{B:'n'},show:['root','A','B'],intro:'環裡已經有 A，現在要把 B 接到 A 後面，也就是 A 和 root 中間。',steps:[
+ ['link_t *old = root->prev;','root 的前一個就是原本的最後一個，所以 old 是 A。插到最前面時這裡是 root->next。',[],{A:'old'}],
+ ['n->prev = old;','B 的前面接到 A。',[['B','prev','A']]],
+ ['n->next = root;','B 的後面接回 root，因為 B 會是最後一個。',[['B','next','root']]],
+ ['old->next = n;','A 的後面從 root 改成 B。',[['A','next','B']]],
+ ['root->prev = n;','root 的前面從 A 改成 B，B 就是新的最後一個。四個指標都改好了，兩個方向都走得通。',[['root','prev','B']]]]},
+{t:'漏改的錯誤',s:ring('root','A'),tag:{B:'n'},show:['root','B','A'],intro:'環裡已經有 A，看看最後一行改錯對象會怎樣。',steps:[
+ ['n->next = root->next;','B 的後面接到 A，正確。',[['B','next','A']]],
+ ['n->prev = root;','B 的前面接到 root，正確。',[['B','prev','root']]],
+ ['root->next = n;','root 的後面改成 B，正確。',[['root','next','B']]],
+ ['root->prev = n;  // 錯','改到 root 的 prev 了。A 的 prev 還指著 root，所以沿 prev 走時 A 不見了，沿 next 走卻看起來正常。',[['root','prev','B']]],
+ ['link_remove(A);','移除 A 時，程式照著 A 的 prev 找到 root，把 root 的 next 改成 root 自己。結果沿 next 走，連 B 也不見了。',[['root','next','root'],['root','prev','root'],['A','next','A'],['A','prev','A']]]]},
+{t:'初始化',s:ring(),tag:{root:'l'},show:['root'],intro:'剛宣告的 root，指標還沒有指向任何節點。',steps:[
+ ['l->next = l;','後面指向自己。',[['root','next','root']]],
+ ['l->prev = l;','前面也指向自己。這就是空的環，之後每個節點的前後都一定有東西。',[['root','prev','root']]]]},
+{t:'移除',s:ring('root','B','A'),tag:{B:'n'},show:['root','B','A'],intro:'環裡有 B 和 A，現在要拿掉 B。',steps:[
+ ['n->prev->next = n->next;','B 的前一個是 root，讓 root 的後面跳過 B，直接接到 A。',[['root','next','A']]],
+ ['n->next->prev = n->prev;','B 的後一個是 A，讓 A 的前面跳過 B，直接接到 root。',[['A','prev','root']]],
+ ['init_link(n);','B 變回只指向自己，和環完全分開。',[['B','next','B'],['B','prev','B']]]]}
+];
+const X0={root:100,B:320,A:540},T=165,H=110;let W=164;
+let sc=0,st=0,timer=0,X=X0;
+const at=()=>{const c=scenes[sc],s=structuredClone(c.s),tag={...c.tag};let hot=[];
+ for(let i=0;i<st;i++){const [,,ch,tg]=c.steps[i];ch.forEach(([n,f,v])=>s[n][f]=v);Object.assign(tag,tg);hot=ch.map(h=>h[0]+h[1])}
+ return{s,tag,hot}};
+const arrow=(a,b,f,hot)=>{const up=f=='next',d=up?-1:1,y=up?T:T+H,col=`var(--${f})`;
+ let x1=X[a],x2=X[b],h;
+ if(a==b){x1-=30;x2+=30;h=95}
+ else{const natural=(x2>x1)==up,n=Math.abs(x2-x1)/220,s=x2>x1?1:-1;
+  if(natural){x1+=38*s;x2-=38*s;h=32+32*n}else{x1+=12*s*-1;x2+=12*s;h=80+50*n}}
+ const ye=y+d*13,yc=y+d*h*1.0;
+ return `<path pathLength="1" class="${hot?'new':''}" d="M${x1} ${y}C${x1} ${yc} ${x2} ${yc} ${x2} ${ye}" fill="none" stroke="${col}" stroke-width="${hot?7:3.5}"/><path d="M${x2-9} ${ye}h18L${x2} ${y}z" fill="${col}"/>`};
+const walk=(s,f)=>{let k=s.root[f],o=['root'];while(k&&k!='root'&&o.length<5){o.push(k);k=s[k][f]}o.push(k||'?');return o.join(' → ')};
+function draw(){const c=scenes[sc],{s,tag,hot}=at();X=c.x||X0;W=c.w||164;const fs=W<164?20:23;let g='';
+ c.show.forEach(k=>['next','prev'].forEach(f=>{if(s[k][f])g+=arrow(k,s[k][f],f,hot.includes(k+f))}));
+ c.show.forEach(k=>{const x=X[k]-W/2;
+  g+=`<rect x="${x}" y="${T}" width="${W}" height="${H}" rx="6" fill="var(--bg)" stroke="var(--muted)" stroke-width="2.5"/><text x="${X[k]}" y="${T+30}" text-anchor="middle" font-size="${fs+1}" font-weight="700" fill="var(--ink)">${k}${tag[k]?` (${tag[k]})`:''}</text>`;
+  ['next','prev'].forEach((f,i)=>{const y=T+62+i*32;if(hot.includes(k+f))g+=`<rect x="${x+5}" y="${y-22}" width="${W-10}" height="30" rx="4" fill="var(--hot)"/>`;
+   g+=`<text x="${x+12}" y="${y}" font-size="${fs}" font-weight="700" fill="${hot.includes(k+f)?'var(--ink)':`var(--${f})`}">${f}: ${s[k][f]||'?'}</text>`})});
+ $('pic').innerHTML=g;
+ const L=c.loop||c.steps.length,cur=st?(st-1)%L:-1;
+ $('code').innerHTML=c.steps.slice(0,L).map((x,i)=>`<span class="${i==cur?'on':i>cur?'todo':''}">${tr(x[0]).replace(/>/g,'&gt;')}</span>`).join('');
+ $('say').textContent=tr(st?c.steps[st-1][1]:c.intro).replaceAll("->","-\u2060>");
+ $('wf').textContent=walk(s,'next');$('wb').textContent=walk(s,'prev');
+ $('back').disabled=!st;$('fwd').disabled=st==c.steps.length;$('play').textContent=tr(timer?'暫停':'播放');
+ [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',i==sc));
+}
+const stop=()=>{clearInterval(timer);timer=0};
+const go=n=>{stop();st=Math.max(0,Math.min(scenes[sc].steps.length,n));draw()};
+const play=()=>{if(timer){stop();return draw()}if(st==scenes[sc].steps.length)st=0;
+ timer=setInterval(()=>{st++;if(st>=scenes[sc].steps.length)stop();draw()},3200);draw()};
+$('tabs').innerHTML=scenes.map((c,i)=>`<button type="button" class="chipbtn" id="tab${i}">${tr(c.t)}</button>`).join('');
+[...$('tabs').children].forEach((b,i)=>b.onclick=()=>{sc=i;go(0)});
+$('back').onclick=()=>go(st-1);$('fwd').onclick=()=>go(st+1);$('again').onclick=()=>go(0);$('play').onclick=play;
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('select,input,textarea,pre'))return;if(e.key=='ArrowRight')go(st+1);if(e.key=='ArrowLeft')go(st-1)});
+draw();
+}</script>
+</body>
+</html>

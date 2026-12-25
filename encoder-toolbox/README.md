@@ -31,6 +31,7 @@
 
 - `epaper-architecture.html`：病床電子紙系統架構（HIS → 中介伺服器 → Wi‑Fi → RTL8720DN 電子紙，含通訊方式、確認清單、圖片處理流程、資料量與 SPI 試算、參考資料）
 - `epaper-bits.html`：點陣編碼示範（自訂寬、高與 1 / 2 / 4 bpp，看每個點落在哪個 byte 的哪個 bit）
+- `linked-list.html`：環狀雙向串列動畫（連續加入、插到最前面／最後面、漏改的錯誤、初始化、移除；一行一行播放，附 C 程式。共用 `bench.css`）
 
 ## 語言設定（中文 / English）
 

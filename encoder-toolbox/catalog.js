@@ -186,6 +186,14 @@ window.CATALOG = [
         summary: "畫面怎麼變成傳給電子紙的 bytes：自訂寬、高與每點 bit 數，滑過任一點看它在哪個 byte 的哪個 bit。",
         tags: ["1 / 2 / 4 bpp", "960×640", "MSB 在左"],
         points: ["黑白、四色、16 階灰三種編碼與極性切換", "床頭卡範例：中文排版後轉成點陣", "補齊位元、每列 bytes 與完整資料複製"]
+      },
+      {
+        id: "linked-list",
+        name: "環狀雙向串列動畫",
+        href: "linked-list.html",
+        summary: "一行一行看環狀雙向串列的 next、prev 怎麼改：連續加入、插到最前面或最後面、移除，以及漏改一個指標會發生什麼事。",
+        tags: ["C 語言", "next / prev", "root"],
+        points: ["每一步標出執行的程式和改到的指標", "加第一個和加後面的共用同一段程式", "沿 next、prev 兩個方向走訪，看出隱藏的錯誤"]
       }
     ]
   },
@@ -335,6 +343,12 @@ window.CATALOG_EN = {
     summary: "How a screen becomes the bytes sent to an e-paper panel: set width, height and bits per pixel, then hover any pixel to see which bit of which byte it lands in.",
     tags: ["1 / 2 / 4 bpp", "960×640", "MSB first"],
     points: ["Black/white, 4-colour and 16-level grey encodings with polarity switch", "Bed-card example: laid-out text turned into a bitmap", "Padding bits, bytes per row, and copy the full data"]
+  },
+  "learn/linked-list": {
+    name: "Circular Doubly Linked List",
+    summary: "Step line by line through how next and prev change in a circular doubly linked list: adding several nodes, inserting at the front or back, removing, and what happens when one pointer is missed.",
+    tags: ["C", "next / prev", "root"],
+    points: ["Each step highlights the running line and the pointer it changes", "The same code adds the first node and every later one", "Walk both next and prev to expose hidden bugs"]
   },
   "life": {
     name: "Everyday",
