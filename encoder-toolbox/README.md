@@ -33,6 +33,10 @@
 - `epaper-bits.html`：點陣編碼示範（自訂寬、高與 1 / 2 / 4 bpp，看每個點落在哪個 byte 的哪個 bit）
 - `linked-list.html`：環狀雙向串列動畫（連續加入、插到最前面／最後面、漏改的錯誤、初始化、移除；一行一行播放，附 C 程式。共用 `bench.css`）
 
+生活（大項 `life`）：
+
+- `trip-map.html`：網頁景點地圖與路線（貼上旅遊文章網址 → 抓出店名、地址、營業時間 → 標在地圖上 → 排出建議路線，點選就畫出來；可改順序、增減站、修正位置、檢查公休）。邏輯在 `trip-map.js`（解析文章、分群、排順序、營業時間），畫面在 `trip-map.html`。用到的免費公用服務：Jina Reader（讀網頁文字）、Esri World Geocoder 與 Nominatim（定位；Esri 結果只放記憶體，不存檔）、FOSSGIS OSRM（沿路路線）、OpenStreetMap 圖磚。可用 `?url=文章網址` 直接開啟某篇文章
+
 ## 語言設定（中文 / English）
 
 - 預設依瀏覽器（作業系統）語言：`zh-*` 顯示中文，其他語言一律顯示英文。
