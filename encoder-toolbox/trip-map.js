@@ -157,7 +157,7 @@
     if (!q || !r) return false;
     if (q === r) return true;
     if (q.length >= 4 && r.includes(q)) return true;
-    return r.length >= 3 && q.includes(r) && r.length / q.length >= 0.6;
+    return r.length >= 4 && q.endsWith(r) && q.length - r.length === 2;   // 只多了兩個字的地名：鶯歌＋百年大榕樹
   }
   /* 合理的搜尋半徑：跟著已定位地點的分散程度，最少 4 公里、最多 40 公里 */
   function searchRadius(ps, c) {
