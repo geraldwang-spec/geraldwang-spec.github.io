@@ -39,7 +39,7 @@
   const F_NAME = /壽司|麵|飯|粥|豆花|肉圓|咖啡|coffee|cafe|café|餐|食堂|飲食|小吃|料理|燒肉|火鍋|鍋物|早午|甜點|蛋糕|麵包|烘焙|冰|茶(?!山|園)|麻糬|可頌|肉桂|壽喜|牛排|披薩|pizza|bakery|restaurant|bar\b|酒吧|餅|滷味|雞排|牛肉|海鮮|炊事|食光|星巴克|starbucks/i;
   const S_NAME = /博物館|美術館|美學館|紀念館|文化館|故事館|展覽館|水族館|步道|公園|老街|橋$|古道|瀑布|寺$|廟$|宮$|教堂|神社|車站|農場|牧場|森林|海灘|沙灘|燈塔|碼頭|夜市|商圈|聚落|古蹟|古厝|遺址|樂園|動物園|植物園|山$|湖$|潭$|溪$|島$|大榕樹|藝術村|園區|觀景|展望|museum|park|temple|bridge|trail|beach|tower|market/i;
   const B_NAME = /瓷器|陶坊|選物|書店|商店|餐具|伴手禮|旗艦店|百貨|購物|outlet|shop|store|市集|窯$/i;
-  const F_BODY = /菜單|好吃|美味|必吃|必點|口感|內用|早午餐|甜點|餐廳|湯頭|咖啡|下午茶|招牌|套餐|小吃/g;
+  const F_BODY = /菜單|早餐|蛋糕|用餐|料理|好吃|美味|必吃|必點|口感|內用|早午餐|甜點|餐廳|湯頭|咖啡|下午茶|招牌|套餐|小吃/g;
   function guessCat(name, body) {
     if (S_NAME.test(name)) return 'sight';
     if (/餐具/.test(name)) return 'shop';
@@ -150,6 +150,22 @@
     return [...new Set(q.map(x => x.trim()).filter(x => x.length >= 3))].slice(0, 4);
   }
 
+  /* 名稱搜尋的結果是不是同一個地方：定位服務會回名字相近的別家店，要自己擋掉 */
+  function sameName(query, result) {
+    const n = x => half(String(x || '')).toLowerCase().replace(/臺/g, '台').replace(/[\s\p{P}\p{S}]/gu, '');
+    const q = n(query), r = n(result);
+    if (!q || !r) return false;
+    if (q === r) return true;
+    if (q.length >= 4 && r.includes(q)) return true;
+    return r.length >= 3 && q.includes(r) && r.length / q.length >= 0.6;
+  }
+  /* 合理的搜尋半徑：跟著已定位地點的分散程度，最少 4 公里、最多 40 公里 */
+  function searchRadius(ps, c) {
+    if (!c || !ps.length) return Infinity;
+    const d = ps.map(p => dist(p, c)).sort((a, b) => a - b);
+    return Math.min(40000, Math.max(4000, d[Math.floor((d.length - 1) * 0.9)] * 1.5));
+  }
+
   /* ---------- 距離與順序 ---------- */
   function dist(a, b) {
     const R = 6371000, r = Math.PI / 180, dp = (b.lat - a.lat) * r, dl = (b.lng - a.lng) * r;
@@ -249,7 +265,7 @@
     return rs.some(r => minute >= r[0] && minute < r[1]) ? 'ok' : 'off';
   }
 
-  const api = { parseArticle, buildRoutes, checkHours, shortest, cluster, centerOf, dist, pathLen, geoAddr, hasNo, isTW, districtOf, nameQueries, plain };
+  const api = { parseArticle, buildRoutes, checkHours, shortest, cluster, centerOf, dist, pathLen, geoAddr, hasNo, isTW, districtOf, nameQueries, plain, sameName, searchRadius };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TripMap = api;
 })(typeof window !== 'undefined' ? window : globalThis);

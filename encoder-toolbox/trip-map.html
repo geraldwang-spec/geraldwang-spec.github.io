@@ -114,7 +114,7 @@ ol.stops,ul.places{list-style:none;margin:0;padding:0}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="bench.js?v=20261102"></script>
-<script src="trip-map.js?v=20270101"></script>
+<script src="trip-map.js?v=20270101b"></script>
 <script>
 const T=(zh,en)=>I18N.pick(zh,en), TM=TripMap;
 const DEMO='https://www.funliday.com/posts/yingge-onedaytour/';
@@ -148,7 +148,7 @@ async function osm(q,near){
   const wait=osmAt+1100-Date.now();if(wait>0)await sleep(wait);    // 使用規範：每秒最多一次
   osmAt=Date.now();
   const d=.12,box=near?`&bounded=1&viewbox=${near.lng-d},${near.lat+d},${near.lng+d},${near.lat-d}`:'';
-  try{const r=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3'+box+'&q='+encodeURIComponent(q),{ms:8000});osmFail=0;return r.map(x=>({lat:+x.lat,lng:+x.lon,addr:x.display_name}));}
+  try{const r=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3'+box+'&q='+encodeURIComponent(q),{ms:8000});osmFail=0;return r.map(x=>({lat:+x.lat,lng:+x.lon,name:x.name||String(x.display_name).split(',')[0]}));}
   catch(e){osmFail++;return [];}
 }
 const PRECISE=/^(PointAddress|StreetAddress|StreetAddressExt|Subaddress|POI)$/;
@@ -159,16 +159,16 @@ async function byAddress(p){
   if(PRECISE.test(hit.type)&&TM.hasNo(a))Object.assign(p,{lat:hit.lat,lng:hit.lng,approx:false,by:'addr'});
   else if(/^Street|^POI|Address/.test(hit.type))p.rough={lat:hit.lat,lng:hit.lng};
 }
-async function byName(p,near,tw){
+async function byName(p,near,radius,tw){
   const dis=TM.districtOf(p.address)||tw&&tw.dist&&tw;
-  const ok=c=>!near||TM.dist(c,near)<15000;
+  const ok=c=>!near||TM.dist(c,near)<=radius;
   for(const q of TM.nameQueries(p)){
-    let c=[];try{c=(await esri(q,!!tw,near)).filter(x=>x.score>=95&&ok(x)&&(x.type==='POI'||x.type==='StreetName'&&/[橋街道]$/.test(q)));}catch(e){}
+    let c=[];try{c=(await esri(q,!!tw,near)).filter(x=>x.score>=95&&ok(x)&&(x.type==='POI'&&TM.sameName(q,x.place)||x.type==='StreetName'&&/[橋街道]$/.test(q)&&x.addr.includes(q)));}catch(e){}
     // 同名結果有好幾個時，用帶有行政區的那個
     c.sort((a,b)=>(dis&&b.addr.includes(dis.dist)?1:0)-(dis&&a.addr.includes(dis.dist)?1:0));
     if(c[0]){Object.assign(p,{lat:c[0].lat,lng:c[0].lng,approx:false,by:'name'});return;}
   }
-  const o=(await osm(TM.nameQueries(p)[0]||p.name,near)).find(ok);
+  const q=TM.nameQueries(p)[0]||p.name,o=(await osm(q,near)).find(x=>ok(x)&&TM.sameName(q,x.name));
   if(o)Object.assign(p,{lat:o.lat,lng:o.lng,approx:false,by:'name'});
 }
 async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++]);}));}
@@ -184,14 +184,14 @@ async function start(text,label){
   await pool(first,4,async p=>{try{await byAddress(p);}catch(e){failed++;}if(me!==run)return;if(p.lat!=null)done++;tick();});
   if(me!==run)return;
   let located=places.filter(p=>p.lat!=null);
-  let near=located.length?TM.centerOf(TM.cluster(located,3000)):null;
+  const near=located.length?TM.centerOf(TM.cluster(located,3000)):null,radius=TM.searchRadius(located,near);
   // 多數地址都在同一區：沒有地址的店也在那附近找
   const cnt={};places.forEach(p=>{const d=TM.districtOf(p.address);if(d){const k=d.city+d.dist;cnt[k]=cnt[k]||{n:0,...d};cnt[k].n++;}});
   const tw=Object.values(cnt).sort((a,b)=>b.n-a.n)[0]||(places.some(p=>TM.isTW(p.address))?{}:null);
   await pool(first.filter(p=>p.lat==null).concat(rest),3,async p=>{
     try{
       if(p.address&&!TM.hasNo(p.address))await byAddress(p);
-      if(p.lat==null)await byName(p,near,tw);
+      if(p.lat==null)await byName(p,near,radius,tw);
       if(p.lat==null&&p.rough)Object.assign(p,p.rough,{approx:true,by:'road'});
     }catch(e){failed++;}
     done++;if(me===run)tick();
@@ -356,7 +356,7 @@ function drawPlaceList(){
     const inR=r&&r.stops.includes(p.id);
     return `<li><span class="no">${label(p)}</span><div><button type="button" class="nm" data-go="${p.id}">${esc(p.name)}</button>
       ${p.lat==null?`<span class="tag bad">${T('找不到位置','Not found')}</span>`:p.approx?`<span class="tag h">${T('約略','Approx.')}</span>`:''}
-      <div class="sub">${CAT[p.cat]}${p.address||p.note?' · '+esc(p.address||p.note):''}</div>
+      <div class="sub">${CAT[p.cat]}${p.address||p.note?' · '+esc(p.address||p.note):''}${p.by==='name'?' · '+T('依名稱定位，請確認','located by name, please check'):''}</div>
       <div class="sub"><a target="_blank" rel="noopener" href="${gsearch(p)}">${T('Google 地圖','Google Maps')}</a> · <a href="#" data-fix="${p.id}">${T('修正位置','Fix location')}</a></div></div>
       <div class="act"><button type="button" data-add="${p.id}" ${p.lat==null||inR?'disabled':''} aria-label="${T('加入路線','Add to route')}">${inR?'✓':'＋'}</button></div>
       ${fixing===p.id?`<div class="fix"><input type="text" id="fixv" placeholder="${T('座標或 Google 地圖網址','Coordinates or Google Maps URL')}" aria-label="${T('座標或 Google 地圖網址','Coordinates or Google Maps URL')}"><button type="button" class="chipbtn" data-fixok="${p.id}">${T('套用','Apply')}</button><button type="button" class="chipbtn" data-pick="${p.id}" aria-pressed="${picking===p.id}">${T('在地圖上點','Pick on map')}</button><span class="sub" id="fixmsg"></span></div>`:''}</li>`;}).join('');
