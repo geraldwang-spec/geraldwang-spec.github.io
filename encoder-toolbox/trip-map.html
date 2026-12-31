@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<script>(function(){try{var q=new URLSearchParams(location.search),t=q.get("theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);if(q.get("embed")==="1")document.documentElement.classList.add("embed");}catch(e){}})();</script>
+<meta charset="utf-8">
+<script src="i18n.js"></script><script src="i18n/trip-map.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>網頁景點地圖與路線</title>
+<meta name="description" content="貼上旅遊文章網址，把文中的景點和店家標在地圖上，並產生可切換的建議路線。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="bench.css?v=20261102">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+.wrap{max-width:1280px}
+#urlForm{display:flex;gap:8px;flex-wrap:wrap}
+#url{flex:1 1 280px;width:auto;padding:9px 12px}
+.go{font:inherit;font-weight:700;padding:8px 20px;border-radius:6px;border:1px solid var(--res);background:var(--res);color:var(--surface);cursor:pointer}
+.go:disabled{opacity:.5;cursor:default}
+.chipbtn{font-family:var(--f-body);min-height:32px}
+#paste{min-height:140px;font-family:var(--f-body)}
+#msg{font-size:14px}
+progress{width:100%;height:6px;accent-color:var(--res)}
+.main{display:grid;grid-template-columns:minmax(330px,400px) minmax(0,1fr);gap:20px;align-items:start}
+.side{display:flex;flex-direction:column;gap:20px;min-width:0}
+.mapbox{position:sticky;top:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+#map{height:min(76vh,760px);border:1px solid var(--line);border-radius:10px;background:var(--chip);z-index:0}
+#map.picking{cursor:crosshair}
+.routes{display:flex;flex-direction:column;gap:8px}
+.route{font:inherit;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
+.route:hover{border-color:var(--muted)}
+.route[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi)}
+.route b{font-weight:700}.route .n{font-family:var(--f-mono);font-size:13px;color:var(--muted)}
+.route .d{grid-column:1/-1;font-size:13px;color:var(--muted)}
+.opts{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:end}
+.opts label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--muted)}
+.opts input,.opts select{width:auto;font-size:14px;color:var(--ink)}
+ol.stops,ul.places{list-style:none;margin:0;padding:0}
+.stops li,.places li{margin:0;padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:0 8px;align-items:start}
+.stops li:first-child,.places li:first-child{border-top:0}
+.no{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--f-mono);background:var(--chip);color:var(--ink)}
+.stops .no{background:#b4521d;color:#fff}
+.nm{font:inherit;font-weight:500;text-align:left;border:0;background:none;color:var(--ink);padding:0;cursor:pointer;overflow-wrap:anywhere}
+.nm:hover{text-decoration:underline}
+.sub{font-size:13px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.sub a{color:var(--res)}
+.act{display:flex;gap:4px}
+.act button{font:inherit;font-size:14px;line-height:1;min-width:30px;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer}
+.act button:disabled{opacity:.3;cursor:default}
+.tag{font-size:12px;border:1px solid currentColor;border-radius:4px;padding:0 5px;white-space:nowrap}
+.fix{grid-column:2/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.fix input{flex:1 1 170px;width:auto;font-size:13px}
+.pin{display:grid;place-items:center;border-radius:50%;font:600 12px/1 var(--f-mono);color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pin.stop{background:#b4521d}.pin.sight{background:#2a5fa8}.pin.food{background:#1d7a55}.pin.shop{background:#76508f}
+.pin.dim{opacity:.75}.pin.approx{border-style:dashed;border-color:#18201c}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+@media (max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.mapbox{order:-1;position:static}#map{height:56vh}.act button{min-width:36px;height:36px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="backlink" href="./#life">← 回到工具站</a>
+  <header>
+    <h1>網頁景點地圖與路線</h1>
+    <p class="muted">貼上旅遊文章的網址，文中的景點和店家會標在地圖上，並排出幾條建議路線。點一條路線，地圖就會畫出來。</p>
+  </header>
+
+  <div class="panel">
+    <form id="urlForm">
+      <input type="text" id="url" inputmode="url" autocomplete="url" placeholder="https://…" aria-label="文章網址">
+      <button class="go" id="go">讀取網頁</button>
+      <button type="button" class="chipbtn" id="demo">鶯歌一日遊範例</button>
+    </form>
+    <details id="pasteBox"><summary>網頁讀不到？改貼文章文字</summary>
+      <div class="field" style="margin-top:10px"><textarea id="paste" aria-label="文章文字" placeholder="把整篇文章複製貼上，要包含店名和地址"></textarea>
+      <button type="button" class="chipbtn" id="usePaste">用這段文字</button></div></details>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <p id="msg" role="status" data-no-i18n hidden></p>
+  </div>
+
+  <div class="main" id="main" hidden>
+    <div class="side">
+      <div class="panel">
+        <h2>建議路線</h2>
+        <div class="routes" id="routes"></div>
+      </div>
+      <div class="panel" id="stopPanel" hidden>
+        <h2 id="stopTitle" data-no-i18n></h2>
+        <div class="opts">
+          <label>交通方式<select id="mode"><option value="foot">步行</option><option value="bike">自行車</option><option value="car">開車／機車</option></select></label>
+          <label>日期<input type="date" id="date"></label>
+          <label>出發時間<input type="time" id="start" value="10:00"></label>
+        </div>
+        <p class="sub" id="sum" data-no-i18n></p>
+        <ol class="stops" id="stops" data-no-i18n></ol>
+        <div class="row"><button type="button" class="chipbtn" id="opt">重排成最短順序</button><button type="button" class="chipbtn" id="rev">順序反過來</button></div>
+        <div class="row" id="gmaps"></div>
+        <p class="cap">到達時間是估計值：景點停 45 分鐘、館場 75 分鐘、餐飲 45 分鐘、店家 25 分鐘。營業時間取自文章，出發前請再確認。</p>
+      </div>
+      <div class="panel">
+        <h2 id="placeTitle" data-no-i18n></h2>
+        <p class="cap">「約略」表示只找到路段，不會自動排進路線。按「修正位置」可以貼上座標或 Google 地圖網址，或直接在地圖上點位置。</p>
+        <ul class="places" id="places" data-no-i18n></ul>
+      </div>
+    </div>
+    <div class="mapbox">
+      <div id="map" role="region" aria-label="地圖"></div>
+      <div class="legend"><span><i style="background:#b4521d"></i>路線上的站</span><span><i style="background:#2a5fa8"></i>景點</span><span><i style="background:#1d7a55"></i>餐飲</span><span><i style="background:#76508f"></i>店家</span></div>
+    </div>
+  </div>
+
+  <p class="cap">你輸入的網址會交給 Jina Reader 讀取網頁文字，地址和店名會送到 Esri 與 OpenStreetMap 定位，路線由 FOSSGIS 的 OSRM 計算。這些都是免費公用服務，偶爾會限流或停擺。</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="bench.js?v=20261102"></script>
+<script src="trip-map.js?v=20270101b"></script>
+<script>
+const T=(zh,en)=>I18N.pick(zh,en), TM=TripMap;
+const DEMO='https://www.funliday.com/posts/yingge-onedaytour/';
+let places=[],routes=[],cur=null,run=0,fixing=null,picking=null,lastDraw=0;
+const byId=id=>places.find(p=>p.id===id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- 訊息 ---------- */
+function msg(t,bad){$('msg').hidden=!t;$('msg').textContent=t||'';$('msg').className=bad?'bad':'muted';}
+function busy(on){$('go').disabled=$('demo').disabled=$('usePaste').disabled=on;$('bar').hidden=!on;}
+
+/* ---------- 讀網頁、定位 ---------- */
+async function getText(url,opt){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),(opt&&opt.ms)||15000);
+  try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.text();}finally{clearTimeout(t);}
+}
+const getJSON=async(u,o)=>JSON.parse(await getText(u,o));
+/* 定位結果只留在記憶體（Esri 的免費用法不允許保存結果） */
+const memo=new Map();
+async function esri(q,tw,near){
+  const u='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=5&outFields=Addr_type,Type,PlaceName'+(tw?'&countryCode=TWN':'')+(near?`&location=${near.lng},${near.lat}`:'')+'&singleLine='+encodeURIComponent(q);
+  if(memo.has(u))return memo.get(u);
+  const d=await getJSON(u);
+  if(d.error)throw new Error(d.error.message||'Esri');
+  const r=(d.candidates||[]).map(c=>({lat:c.location.y,lng:c.location.x,score:c.score,type:c.attributes.Addr_type,addr:c.address||'',place:c.attributes.PlaceName||''}));
+  memo.set(u,r);return r;
+}
+let osmAt=0,osmFail=0;
+async function osm(q,near){
+  if(osmFail>1)return [];                                         // 連續失敗就不再試，免得一直等
+  const wait=osmAt+1100-Date.now();if(wait>0)await sleep(wait);    // 使用規範：每秒最多一次
+  osmAt=Date.now();
+  const d=.12,box=near?`&bounded=1&viewbox=${near.lng-d},${near.lat+d},${near.lng+d},${near.lat-d}`:'';
+  try{const r=await getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3'+box+'&q='+encodeURIComponent(q),{ms:8000});osmFail=0;return r.map(x=>({lat:+x.lat,lng:+x.lon,name:x.name||String(x.display_name).split(',')[0]}));}
+  catch(e){osmFail++;return [];}
+}
+const PRECISE=/^(PointAddress|StreetAddress|StreetAddressExt|Subaddress|POI)$/;
+async function byAddress(p){
+  const a=TM.geoAddr(p.address);if(!a)return;
+  const hit=(await esri(a,TM.isTW(a))).find(c=>c.score>=85);
+  if(!hit)return;
+  if(PRECISE.test(hit.type)&&TM.hasNo(a))Object.assign(p,{lat:hit.lat,lng:hit.lng,approx:false,by:'addr'});
+  else if(/^Street|^POI|Address/.test(hit.type))p.rough={lat:hit.lat,lng:hit.lng};
+}
+async function byName(p,near,radius,tw){
+  const dis=TM.districtOf(p.address)||tw&&tw.dist&&tw;
+  const ok=c=>!near||TM.dist(c,near)<=radius;
+  for(const q of TM.nameQueries(p)){
+    let c=[];try{c=(await esri(q,!!tw,near)).filter(x=>x.score>=95&&ok(x)&&(x.type==='POI'&&TM.sameName(q,x.place)||x.type==='StreetName'&&/[橋街道]$/.test(q)&&x.addr.includes(q)));}catch(e){}
+    // 同名結果有好幾個時，用帶有行政區的那個
+    c.sort((a,b)=>(dis&&b.addr.includes(dis.dist)?1:0)-(dis&&a.addr.includes(dis.dist)?1:0));
+    if(c[0]){Object.assign(p,{lat:c[0].lat,lng:c[0].lng,approx:false,by:'name'});return;}
+  }
+  const q=TM.nameQueries(p)[0]||p.name,o=(await osm(q,near)).find(x=>ok(x)&&TM.sameName(q,x.name));
+  if(o)Object.assign(p,{lat:o.lat,lng:o.lng,approx:false,by:'name'});
+}
+async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++]);}));}
+
+async function start(text,label){
+  const me=++run,parsed=TM.parseArticle(text);
+  if(!parsed.places.length){msg(T('這個網頁裡找不到地點。文章要有寫地址，或是有編號的景點清單；也可以改貼文章文字試試。','No places found on this page. The article needs addresses or a numbered list of places; you can also paste its text instead.'),true);$('pasteBox').open=true;return;}
+  places=parsed.places;cur=null;routes=[];fixing=picking=null;osmFail=0;
+  const total=places.length;let done=0,failed=0;
+  const tick=()=>{$('bar').value=done/total;msg(T(`找到 ${total} 個地點，定位中 ${done} / ${total}`,`Found ${total} places, locating ${done} / ${total}`));};
+  tick();
+  const first=places.filter(p=>p.address&&TM.hasNo(p.address)),rest=places.filter(p=>!first.includes(p));
+  await pool(first,4,async p=>{try{await byAddress(p);}catch(e){failed++;}if(me!==run)return;if(p.lat!=null)done++;tick();});
+  if(me!==run)return;
+  let located=places.filter(p=>p.lat!=null);
+  const near=located.length?TM.centerOf(TM.cluster(located,3000)):null,radius=TM.searchRadius(located,near);
+  // 多數地址都在同一區：沒有地址的店也在那附近找
+  const cnt={};places.forEach(p=>{const d=TM.districtOf(p.address);if(d){const k=d.city+d.dist;cnt[k]=cnt[k]||{n:0,...d};cnt[k].n++;}});
+  const tw=Object.values(cnt).sort((a,b)=>b.n-a.n)[0]||(places.some(p=>TM.isTW(p.address))?{}:null);
+  await pool(first.filter(p=>p.lat==null).concat(rest),3,async p=>{
+    try{
+      if(p.address&&!TM.hasNo(p.address))await byAddress(p);
+      if(p.lat==null)await byName(p,near,radius,tw);
+      if(p.lat==null&&p.rough)Object.assign(p,p.rough,{approx:true,by:'road'});
+    }catch(e){failed++;}
+    done++;if(me===run)tick();
+  });
+  if(me!==run)return;
+  located=places.filter(p=>p.lat!=null);
+  if(!located.length&&failed){msg(T('地點定位服務目前連不上，請稍後再試。','The geocoding service cannot be reached right now. Please try again later.'),true);}
+  else{
+    const ap=located.filter(p=>p.approx).length,no=total-located.length;
+    msg(T(`${label?label+'：':''}共 ${total} 個地點，${located.length-ap} 個已定位`+(ap?`，${ap} 個只有約略位置`:'')+(no?`，${no} 個找不到位置`:'')+'。',
+          `${label?label+': ':''}${total} places, ${located.length-ap} located`+(ap?`, ${ap} approximate`:'')+(no?`, ${no} not found`:'')+'.'));
+  }
+  $('main').hidden=false;initMap();rebuild();
+  if(routes.length)select(routes[0].id);else{drawPlaces();fitAll();}
+}
+async function readUrl(u){
+  u=u.trim();if(u&&!/^[a-z]+:/i.test(u))u='https://'+u;
+  let ok;try{ok=/^https?:$/.test(new URL(u).protocol);}catch(e){}
+  if(!ok){msg(T('請輸入完整的網址，例如 https://example.com/post','Enter a full address, e.g. https://example.com/post'),true);$('url').focus();return;}
+  $('url').value=u;busy(true);$('bar').removeAttribute('value');msg(T('讀取網頁中…','Reading the page…'));
+  try{
+    let text;
+    try{text=await getText('https://r.jina.ai/'+u,{ms:45000});}
+    catch(e){msg(T('讀不到這個網頁（可能擋了自動讀取，或服務正忙）。可以稍後再試，或把文章文字貼到下面。','This page could not be read (it may block readers, or the service is busy). Try again later or paste the article text below.'),true);$('pasteBox').open=true;return;}
+    const title=TM.parseArticle(text).title;
+    await start(text,title);
+    try{const q=new URL(location.href);q.searchParams.set('url',u);history.replaceState(null,'',q);}catch(e){}
+  }finally{busy(false);}
+}
+
+/* ---------- 地圖 ---------- */
+let map,pinLayer,lineLayer;const pins=new Map();
+function initMap(){
+  if(map){map.invalidateSize();return;}
+  map=L.map('map').setView([23.7,121],7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Geocoding: Esri · Routing: <a href="https://fossgis.de/">FOSSGIS</a> / OSRM'}).addTo(map);
+  lineLayer=L.layerGroup().addTo(map);pinLayer=L.layerGroup().addTo(map);
+  map.on('click',e=>{if(picking!=null)setPos(byId(picking),e.latlng.lat,e.latlng.lng);});
+}
+/* 同一棟樓的地點座標相同，稍微錯開才點得到 */
+function spread(){
+  const seen={},out=new Map();
+  places.filter(p=>p.lat!=null).forEach(p=>{const k=p.lat.toFixed(5)+','+p.lng.toFixed(5),n=seen[k]=(seen[k]||0)+1;
+    const a=(n-2)*1.05,r=n>1?.00009:0;out.set(p.id,[p.lat+r*Math.cos(a),p.lng+r*Math.sin(a)]);});
+  return out;
+}
+const label=p=>p.no||p.id;
+function drawPlaces(){
+  pinLayer.clearLayers();pins.clear();
+  const pos=spread(),r=cur&&routes.find(x=>x.id===cur);
+  places.forEach(p=>{
+    if(p.lat==null)return;
+    const k=r?r.stops.indexOf(p.id):-1,on=k>=0,s=on?30:r?20:26;
+    const m=L.marker(pos.get(p.id),{title:p.name,zIndexOffset:on?1000:0,icon:L.divIcon({className:'',iconSize:[s,s],html:`<div class="pin ${on?'stop':p.cat+(r?' dim':'')}${p.approx?' approx':''}" style="width:${s}px;height:${s}px">${on?k+1:r?'':label(p)}</div>`})});
+    m.bindPopup(()=>{const d=document.createElement('div');d.innerHTML=`<b>${esc(p.name)}</b><br>${esc(p.address||p.note||'')}${p.hours?'<br>'+esc(p.hours):''}${p.approx?'<br>'+T('約略位置','Approximate'):''}<br><a target="_blank" rel="noopener" href="${gsearch(p)}">${T('Google 地圖','Google Maps')}</a>`;return d;});
+    m.addTo(pinLayer);pins.set(p.id,m);
+  });
+}
+function fit(ps){if(ps.length)map.fitBounds(L.latLngBounds(ps.map(p=>[p.lat,p.lng])),{padding:[36,36],maxZoom:17});}
+const fitAll=()=>fit(places.filter(p=>p.lat!=null));
+function focusPlace(p){if(p.lat==null)return;map.setView([p.lat,p.lng],Math.max(map.getZoom(),16));const m=pins.get(p.id);if(m)m.openPopup();if(innerWidth<=860)$('map').scrollIntoView({block:'center'});}
+const gsearch=p=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([p.name,p.address].filter(Boolean).join(' '));
+
+/* ---------- 路線 ---------- */
+const RN={best:[T('步行精華','Walking highlights'),T('走得到的主要景點，加幾家順路的店','Main sights within walking distance plus a few places to eat')],
+  food:[T('美食散步','Food walk'),T('同一區的餐飲，照最短順序','Eateries in the same area, shortest order')],
+  sight:[T('景點全走','All sights'),T('所有定位到的景點，含較遠的','Every located sight, including distant ones')],
+  all:[T('全部走一遍','Everything'),T('文中所有定位到的地點','Every located place in the article')],
+  custom:[T('自訂路線','My route'),T('從下方地點清單按＋加入','Use + in the place list below to add stops')]};
+const rname=r=>/^day/.test(r.id)?[T(`第 ${r.id.slice(3)} 天`,`Day ${r.id.slice(3)}`),T('照文章的順序','In the article’s order')]:RN[r.id];
+function rebuild(){
+  const mine=routes.find(r=>r.id==='custom');
+  routes=TM.buildRoutes(places);routes.push(mine||{id:'custom',mode:'foot',stops:[]});
+}
+const stopsOf=r=>r.stops.map(byId).filter(p=>p&&p.lat!=null);
+function drawRoutes(){
+  $('routes').innerHTML=routes.map(r=>{const [n,d]=rname(r),s=stopsOf(r),km=r.geo?r.geo.dist:TM.pathLen(s);
+    return `<button type="button" class="route" data-r="${r.id}" aria-pressed="${r.id===cur}" data-no-i18n><b>${n}</b><span class="n">${s.length} ${T('站','stops')}${s.length>1?` · ${r.geo?'':'~'}${fmt(km/1000,1)} km`:''}</span><span class="d">${d}</span></button>`;}).join('')
+    +`<button type="button" class="route" data-r="" aria-pressed="${!cur}" data-no-i18n><b>${T('只看地點','Places only')}</b><span class="n">${places.filter(p=>p.lat!=null).length}</span><span class="d">${T('不畫路線，顯示全部位置','No route, show every location')}</span></button>`;
+}
+/* 沿路走的路線（OSRM）；失敗時退回直線 */
+const geoMemo=new Map();
+async function routeGeo(ps,mode){
+  const key=mode+ps.map(p=>p.lat.toFixed(5)+','+p.lng.toFixed(5)).join(';');
+  if(geoMemo.has(key))return geoMemo.get(key);
+  const g={line:[],legs:[],dist:0,real:true};
+  for(let i=0;i<ps.length-1;i+=20){
+    const part=ps.slice(i,i+21);
+    if(i)await sleep(1100);
+    const d=await getJSON(`https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${part.map(p=>p.lng.toFixed(6)+','+p.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson`);
+    if(d.code!=='Ok')throw new Error(d.code);
+    g.line.push(...d.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]));
+    d.routes[0].legs.forEach(l=>g.legs.push({dist:l.distance,sec:l.duration}));g.dist+=d.routes[0].distance;
+  }
+  geoMemo.set(key,g);return g;
+}
+const SPEED={foot:1.25,bike:3.6,car:7};
+function straight(ps,mode){const legs=ps.slice(1).map((p,i)=>{const d=TM.dist(ps[i],p)*1.3;return {dist:d,sec:d/SPEED[mode]};});return {line:ps.map(p=>[p.lat,p.lng]),legs,dist:legs.reduce((s,l)=>s+l.dist,0),real:false};}
+async function select(id,keepView){
+  cur=id||null;lineLayer.clearLayers();
+  const r=routes.find(x=>x.id===cur);
+  drawPlaces();drawRoutes();drawPlaceList();
+  $('stopPanel').hidden=!r;
+  if(!r){fitAll();return;}
+  $('mode').value=r.mode;
+  const ps=stopsOf(r),tk=++lastDraw;
+  r.geo=null;drawStops(r,ps.length>1?straight(ps,r.mode):null,ps.length>1);
+  if(!keepView)ps.length?fit(ps):fitAll();
+  if(ps.length<2)return;
+  const tmp=L.polyline(ps.map(p=>[p.lat,p.lng]),{color:'#b4521d',weight:3,opacity:.6,dashArray:'6 8'}).addTo(lineLayer);
+  let g;try{g=await routeGeo(ps,r.mode);}catch(e){g=straight(ps,r.mode);}
+  if(tk!==lastDraw||cur!==id)return;
+  r.geo=g;
+  if(g.real){tmp.remove();
+    L.polyline(g.line,{color:'#fff',weight:8,opacity:.9}).addTo(lineLayer);
+    L.polyline(g.line,{color:'#b4521d',weight:4.5}).addTo(lineLayer);}
+  drawStops(r,g,false);drawRoutes();
+}
+const hm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(Math.round(m)%60).padStart(2,'0');
+const stay=p=>p.cat==='food'?45:p.cat==='shop'?25:/館|museum/i.test(p.name)?75:45;
+const dur=s=>{const m=Math.max(1,Math.round(s/60));return m<60?T(m+' 分',m+' min'):T(`${Math.floor(m/60)} 小時${m%60?` ${m%60} 分`:''}`,`${Math.floor(m/60)} h${m%60?` ${m%60} min`:''}`);};
+const len=d=>d<950?Math.round(d/10)*10+' m':fmt(d/1000,1)+' km';
+function drawStops(r,g,loading){
+  const ps=stopsOf(r);
+  $('stopTitle').textContent=rname(r)[0];
+  $('opt').disabled=$('rev').disabled=ps.length<2;
+  const [h,mi]=($('start').value||'10:00').split(':').map(Number);let t=h*60+mi;
+  const wd=$('date').value?new Date($('date').value+'T12:00').getDay():null;
+  let html='';
+  ps.forEach((p,i)=>{
+    if(i&&g)t+=g.legs[i-1].sec/60;
+    const st=wd==null||t>=1440?null:TM.checkHours(p.hours,wd,Math.round(t));
+    const warn=st==='closed'?T('當天公休','Closed that day'):st==='off'?T('到達時未營業','Closed at arrival'):'';
+    html+=`<li><span class="no">${i+1}</span><div><button type="button" class="nm" data-go="${p.id}">${esc(p.name)}</button>
+      <div class="sub">${g?`<b class="mono">${t>=1440?T('隔天 ','next day '):''}${hm(t)}</b> · `:''}${i&&g?T('移動 ','travel ')+dur(g.legs[i-1].sec)+' · '+len(g.legs[i-1].dist):T('起點','Start')}${warn?` <span class="tag bad">${warn}</span>`:''}</div>
+      ${p.hours?`<div class="sub">${esc(p.hours)}</div>`:''}</div>
+      <div class="act"><button type="button" data-up="${i}" ${i?'':'disabled'} aria-label="${T('往前移','Move up')}">↑</button><button type="button" data-dn="${i}" ${i<ps.length-1?'':'disabled'} aria-label="${T('往後移','Move down')}">↓</button><button type="button" data-rm="${p.id}" aria-label="${T('從路線移除','Remove from route')}">✕</button></div></li>`;
+    t+=stay(p);
+  });
+  $('stops').innerHTML=html;
+  if(!ps.length)$('sum').textContent=T('還沒有站。在下方地點清單按＋加入。','No stops yet. Use + in the place list below.');
+  else if(!g)$('sum').textContent=T('再加一站就能畫出路線。','Add one more stop to draw a route.');
+  else{const mv=g.legs.reduce((s,l)=>s+l.sec,0);
+    $('sum').textContent=T(`共 ${ps.length} 站，移動 ${len(g.dist)}、${dur(mv)}，約 ${t>=1440?'隔天 ':''}${hm(t)} 結束。`,`${ps.length} stops, ${len(g.dist)} and ${dur(mv)} of travel, ending around ${t>=1440?'next day ':''}${hm(t)}.`)
+      +(loading?T(' 路線計算中…',' Calculating route…'):g.real?'':T(' 路線服務連不上，地圖先畫直線，距離為估計。',' The routing service is unavailable; straight lines and estimated distances are shown.'))
+      +(t-(h*60+mi)>720?T(' 一天可能走不完，可以按 ✕ 刪掉幾站。',' This may not fit in a day; remove stops with ✕.'):'');}
+  // Google 地圖網址最多放 10 個點，超過就分段
+  let gm='';const tm={foot:'walking',bike:'bicycling',car:'driving'}[r.mode];
+  for(let i=0,n=1,seg=Math.ceil((ps.length-1)/9);i<ps.length-1;i+=9,n++){
+    const s=ps.slice(i,i+10),q=p=>p.lat.toFixed(6)+','+p.lng.toFixed(6);
+    gm+=`<a class="chipbtn" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=${tm}&origin=${q(s[0])}&destination=${q(s[s.length-1])}${s.length>2?'&waypoints='+encodeURIComponent(s.slice(1,-1).map(q).join('|')):''}">${T('用 Google 地圖導航','Open in Google Maps')}${seg>1?` ${n}/${seg}`:''}</a>`;
+  }
+  $('gmaps').innerHTML=gm;
+}
+
+/* ---------- 地點清單 ---------- */
+const CAT={sight:T('景點','Sight'),food:T('餐飲','Food'),shop:T('店家','Shop')};
+function drawPlaceList(){
+  const r=routes.find(x=>x.id===cur);
+  $('placeTitle').textContent=T(`文章裡的地點（${places.length}）`,`Places in the article (${places.length})`);
+  $('places').innerHTML=places.map(p=>{
+    const inR=r&&r.stops.includes(p.id);
+    return `<li><span class="no">${label(p)}</span><div><button type="button" class="nm" data-go="${p.id}">${esc(p.name)}</button>
+      ${p.lat==null?`<span class="tag bad">${T('找不到位置','Not found')}</span>`:p.approx?`<span class="tag h">${T('約略','Approx.')}</span>`:''}
+      <div class="sub">${CAT[p.cat]}${p.address||p.note?' · '+esc(p.address||p.note):''}${p.by==='name'?' · '+T('依名稱定位，請確認','located by name, please check'):''}</div>
+      <div class="sub"><a target="_blank" rel="noopener" href="${gsearch(p)}">${T('Google 地圖','Google Maps')}</a> · <a href="#" data-fix="${p.id}">${T('修正位置','Fix location')}</a></div></div>
+      <div class="act"><button type="button" data-add="${p.id}" ${p.lat==null||inR?'disabled':''} aria-label="${T('加入路線','Add to route')}">${inR?'✓':'＋'}</button></div>
+      ${fixing===p.id?`<div class="fix"><input type="text" id="fixv" placeholder="${T('座標或 Google 地圖網址','Coordinates or Google Maps URL')}" aria-label="${T('座標或 Google 地圖網址','Coordinates or Google Maps URL')}"><button type="button" class="chipbtn" data-fixok="${p.id}">${T('套用','Apply')}</button><button type="button" class="chipbtn" data-pick="${p.id}" aria-pressed="${picking===p.id}">${T('在地圖上點','Pick on map')}</button><span class="sub" id="fixmsg"></span></div>`:''}</li>`;}).join('');
+}
+function parsePos(s){
+  s=decodeURIComponent(String(s).replace(/%(?![0-9a-f]{2})/gi,'%25'));
+  const m=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||s.match(/(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)/);
+  if(!m)return null;const a=+m[1],b=+m[2];
+  return Math.abs(a)<=90&&Math.abs(b)<=180?[a,b]:null;
+}
+function setPos(p,lat,lng){
+  const had=p.lat!=null;Object.assign(p,{lat,lng,approx:false,by:'user'});fixing=picking=null;$('map').classList.remove('picking');
+  // 使用者改過的路線不重排；只補上原本沒有的路線
+  if(!had&&!routes.some(r=>r.id!=='custom'))rebuild();
+  select(cur,true);focusPlace(p);
+}
+
+/* ---------- 事件 ---------- */
+$('urlForm').addEventListener('submit',e=>{e.preventDefault();readUrl($('url').value);});
+$('demo').addEventListener('click',()=>readUrl(DEMO));
+$('usePaste').addEventListener('click',async()=>{const t=$('paste').value;if(!t.trim()){msg(T('請先貼上文章文字。','Paste the article text first.'),true);return;}busy(true);try{await start(t,TM.parseArticle(t).title);}finally{busy(false);}});
+$('routes').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(b)select(b.dataset.r);});
+function change(fn){const r=routes.find(x=>x.id===cur);if(!r)return;fn(r);r.geo=null;select(cur,true);}
+$('stops').addEventListener('click',e=>{const d=e.target.dataset;
+  if(d.go)return focusPlace(byId(+d.go));
+  const swap=(a,b)=>change(r=>{r.stops=stopsOf(r).map(p=>p.id);[r.stops[a],r.stops[b]]=[r.stops[b],r.stops[a]];});
+  if(d.up)swap(+d.up,d.up-1);else if(d.dn)swap(+d.dn,+d.dn+1);else if(d.rm)change(r=>{r.stops=r.stops.filter(x=>x!==+d.rm);});});
+$('opt').addEventListener('click',()=>change(r=>{r.stops=TM.shortest(stopsOf(r)).map(p=>p.id);}));
+$('rev').addEventListener('click',()=>change(r=>{r.stops.reverse();}));
+$('mode').addEventListener('change',()=>change(r=>{r.mode=$('mode').value;}));
+['date','start'].forEach(i=>$(i).addEventListener('change',()=>{const r=routes.find(x=>x.id===cur);if(r){const ps=stopsOf(r);drawStops(r,r.geo||(ps.length>1?straight(ps,r.mode):null),false);}}));
+$('places').addEventListener('click',e=>{const d=e.target.dataset;
+  if(d.go)focusPlace(byId(+d.go));
+  else if(d.add){if(!cur)cur='custom';change(r=>{r.stops.push(+d.add);});}
+  else if(d.fix){e.preventDefault();picking=null;$('map').classList.remove('picking');fixing=fixing===+d.fix?null:+d.fix;drawPlaceList();if(fixing)$('fixv').focus();}
+  else if(d.pick){picking=picking===+d.pick?null:+d.pick;$('map').classList.toggle('picking',picking!=null);e.target.setAttribute('aria-pressed',picking!=null);$('fixmsg').textContent=picking!=null?T('在地圖上點這個地點的位置','Click the location on the map'):'';if(picking!=null&&innerWidth<=860)$('map').scrollIntoView({block:'center'});}
+  else if(d.fixok){const x=parsePos($('fixv').value);if(x)setPos(byId(+d.fixok),x[0],x[1]);else $('fixmsg').textContent=T('看不懂這個位置。請貼「24.95,121.35」或網址裡有 @座標 的 Google 地圖網址（短網址不行）。','Not recognised. Paste “24.95,121.35” or a full Google Maps URL containing @coordinates (short links do not work).');}
+});
+$('places').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='fixv')e.target.parentElement.querySelector('[data-fixok]').click();});
+(function(){const d=new Date();$('date').value=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const u=new URLSearchParams(location.search).get('url');if(u)readUrl(u);})();
+</script>
+</body>
+</html>

@@ -210,6 +210,14 @@ window.CATALOG = [
         summary: "用目前位置、地址、地標或站名，找出最近的公車站，以及能直達或轉乘一次的路線、班表與即時到站。",
         tags: ["TDX", "📍 目前位置", "地址 → 站牌"],
         points: ["定位或輸入地址，列出最近的公車站與地圖", "直達與轉乘一次，標出上下車站與步行距離", "依日期列出班次；當天可查即時到站"]
+      },
+      {
+        id: "trip-map",
+        name: "網頁景點地圖與路線",
+        href: "trip-map.html",
+        summary: "貼上旅遊文章網址，把文中的景點和店家標在地圖上，並排出幾條建議路線，點哪一條就畫哪一條。",
+        tags: ["貼網址", "OpenStreetMap", "建議路線"],
+        points: ["自動抓出文章裡的店名、地址、營業時間", "步行精華、美食散步、景點全走，也能自己排", "估計到達時間，標出當天公休或未營業的站"]
       }
     ]
   }
@@ -359,5 +367,11 @@ window.CATALOG_EN = {
     summary: "Enter where you get on and off to find bus routes that run directly between stops within walking distance of each, with timetables for a chosen date and live arrivals.",
     tags: ["TDX", "New Taipei / Taipei / intercity", "Nearby stops"],
     points: ["Finds the place by name and includes stops within 150–800 m walk", "Drops buses going the wrong way; shows boarding / alighting stops and walk distance", "Trips for the chosen weekday; live arrivals for today"]
+  },
+  "life/trip-map": {
+    name: "Article to Map & Routes",
+    summary: "Paste a travel article's address to put its sights and shops on a map with several suggested routes; click one to draw it.",
+    tags: ["Paste a URL", "OpenStreetMap", "Suggested routes"],
+    points: ["Extracts names, addresses and opening hours from the article", "Walking highlights, food walk, all sights, or build your own", "Estimated arrival times, with closed stops flagged"]
   }
 };
