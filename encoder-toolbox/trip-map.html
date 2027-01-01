@@ -114,7 +114,7 @@ ol.stops,ul.places{list-style:none;margin:0;padding:0}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="bench.js?v=20261102"></script>
-<script src="trip-map.js?v=20270101b"></script>
+<script src="trip-map.js?v=20270101c"></script>
 <script>
 const T=(zh,en)=>I18N.pick(zh,en), TM=TripMap;
 const DEMO='https://www.funliday.com/posts/yingge-onedaytour/';
@@ -207,6 +207,27 @@ async function start(text,label){
   $('main').hidden=false;initMap();rebuild();
   if(routes.length)select(routes[0].id);else{drawPlaces();fitAll();}
 }
+/* 網站擋自動讀取：帶使用者改用複製貼上 */
+function askPaste(u){
+  msg(T('這個網站有防機器人驗證，不讓工具自動讀取。請改用複製貼上：','This site blocks automated reading. Please copy and paste instead: '),true);
+  const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';a.textContent=T('開啟文章','open the article');
+  $('msg').append(a,T('，按 Ctrl+A 全選、Ctrl+C 複製，再貼到下面的框，按「用這段文字」。',', press Ctrl+A then Ctrl+C, paste into the box below and click “Use this text”.'));
+  $('pasteBox').open=true;$('paste').value='';$('paste').focus();
+}
+/* 從網頁複製的內容帶有標題和清單，貼上時保留成 # 和 *，店名才分得清楚 */
+function htmlToText(html){
+  const d=new DOMParser().parseFromString(html,'text/html');let o='';
+  (function w(n){
+    if(n.nodeType===3){o+=n.nodeValue.replace(/\s+/g,' ');return;}
+    if(n.nodeType!==1||/^(SCRIPT|STYLE|NOSCRIPT|IMG|SVG|BUTTON)$/i.test(n.tagName))return;
+    const t=n.tagName,h=/^H([1-6])$/.exec(t);
+    if(t==='BR'){o+='\n';return;}
+    const bl=h||/^(P|DIV|LI|UL|OL|TR|TABLE|SECTION|ARTICLE|HEADER|FOOTER|FIGURE|FIGCAPTION|BLOCKQUOTE|DT|DD)$/.test(t);
+    if(bl)o+='\n';if(h)o+='#'.repeat(+h[1])+' ';else if(t==='LI')o+='* ';
+    n.childNodes.forEach(w);if(bl)o+='\n';
+  })(d.body);
+  return o.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+}
 async function readUrl(u){
   u=u.trim();if(u&&!/^[a-z]+:/i.test(u))u='https://'+u;
   let ok;try{ok=/^https?:$/.test(new URL(u).protocol);}catch(e){}
@@ -216,6 +237,12 @@ async function readUrl(u){
     let text;
     try{text=await getText('https://r.jina.ai/'+u,{ms:45000});}
     catch(e){msg(T('讀不到這個網頁（可能擋了自動讀取，或服務正忙）。可以稍後再試，或把文章文字貼到下面。','This page could not be read (it may block readers, or the service is busy). Try again later or paste the article text below.'),true);$('pasteBox').open=true;return;}
+    const b=TM.blocked(text);
+    if(b){
+      if(b==='bot')askPaste(u);
+      else msg(T(`這個網址打不開（錯誤 ${b}），請確認網址是否正確。`,`This address returned error ${b}. Please check it.`),true);
+      return;
+    }
     const title=TM.parseArticle(text).title;
     await start(text,title);
     try{const q=new URL(location.href);q.searchParams.set('url',u);history.replaceState(null,'',q);}catch(e){}
@@ -378,6 +405,11 @@ function setPos(p,lat,lng){
 $('urlForm').addEventListener('submit',e=>{e.preventDefault();readUrl($('url').value);});
 $('demo').addEventListener('click',()=>readUrl(DEMO));
 $('usePaste').addEventListener('click',async()=>{const t=$('paste').value;if(!t.trim()){msg(T('請先貼上文章文字。','Paste the article text first.'),true);return;}busy(true);try{await start(t,TM.parseArticle(t).title);}finally{busy(false);}});
+$('paste').addEventListener('paste',e=>{
+  const h=e.clipboardData&&e.clipboardData.getData('text/html');if(!h||!/<h[1-6][\s>]/i.test(h))return;
+  const t=htmlToText(h);if(!t)return;
+  e.preventDefault();$('paste').setRangeText(t,$('paste').selectionStart,$('paste').selectionEnd,'end');
+});
 $('routes').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(b)select(b.dataset.r);});
 function change(fn){const r=routes.find(x=>x.id===cur);if(!r)return;fn(r);r.geo=null;select(cur,true);}
 $('stops').addEventListener('click',e=>{const d=e.target.dataset;

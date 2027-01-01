@@ -16,7 +16,7 @@
     .replace(/[*_`]{1,3}/g, '').replace(/\s+/g, ' ').trim();
   const NUM = /^(?:no\.?\s*)?[#＃【\[（(]?\s*(\d{1,3})\s*[】\]）)]?\s*[.．、:：)）｜|\-–]\s*/i;
   const cleanName = s => plain(s).replace(/^#+\s*/, '').replace(/^[•·▍▎■◆●►▶★☆✦📍📌🔸🔹➤\-–—\s]+/u, '')
-    .replace(NUM, '').replace(/^(?:店名|名稱|景點|店家|餐廳名稱)\s*[:：]\s*/, '').replace(/[\s:：｜|]+$/, '').trim();
+    .replace(/^【[^】]{1,20}】\s*(?=.{2})/, '').replace(NUM, '').replace(/^(?:店名|名稱|景點|店家|餐廳名稱)\s*[:：]\s*/, '').replace(/[\s:：｜|]+$/, '').trim();
 
   /* ---------- 地址 ---------- */
   const CITY = '(?:台北|臺北|新北|桃園|台中|臺中|台南|臺南|高雄|基隆|新竹|嘉義|苗栗|彰化|南投|雲林|屏東|宜蘭|花蓮|台東|臺東|澎湖|金門|連江)[縣市]';
@@ -40,7 +40,9 @@
   const S_NAME = /博物館|美術館|美學館|紀念館|文化館|故事館|展覽館|水族館|步道|公園|老街|橋$|古道|瀑布|寺$|廟$|宮$|教堂|神社|車站|農場|牧場|森林|海灘|沙灘|燈塔|碼頭|夜市|商圈|聚落|古蹟|古厝|遺址|樂園|動物園|植物園|山$|湖$|潭$|溪$|島$|大榕樹|藝術村|園區|觀景|展望|museum|park|temple|bridge|trail|beach|tower|market/i;
   const B_NAME = /瓷器|陶坊|選物|書店|商店|餐具|伴手禮|旗艦店|百貨|購物|outlet|shop|store|市集|窯$/i;
   const F_BODY = /菜單|早餐|蛋糕|用餐|料理|好吃|美味|必吃|必點|口感|內用|早午餐|甜點|餐廳|湯頭|咖啡|下午茶|招牌|套餐|小吃/g;
-  function guessCat(name, body) {
+  function guessCat(raw, body) {
+    const tag = (plain(raw).match(/^【([^】]{1,20})】/) || [])[1] || '', name = cleanName(raw);
+    if (/美食|小吃|餐廳|咖啡|甜點|早餐|必吃/.test(tag)) return 'food';
     if (S_NAME.test(name)) return 'sight';
     if (/餐具/.test(name)) return 'shop';
     if (F_NAME.test(name)) return 'food';
@@ -49,7 +51,9 @@
   }
 
   /* ---------- 文章 → 地點 ---------- */
-  const END = /^(?:延伸閱讀|相關文章|推薦閱讀|你可能也?(?:會)?(?:喜歡|感興趣)|更多文章|猜你喜歡|留言|related (?:posts|articles)|read more|comments)/i;
+  /* 圖片出處之類的短行，不能當店名 */
+  const CREDIT = /^[（(\[]?\s*(?:source|photo|image|credit|圖片|照片|圖|photo by)\s*(?:by|來源|提供|[:：\/])/i;
+  const END = /^(?:你的專屬推薦|延伸閱讀|相關文章|推薦閱讀|你可能也?(?:會)?(?:喜歡|感興趣)|更多文章|猜你喜歡|留言|related (?:posts|articles)|read more|comments)/i;
   const DAY = /^(?:【|\[)?\s*(?:day\s*(\d{1,2})|第\s*([一二三四五六七八九十\d]{1,2})\s*[天日])/i;
   const CN = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 
@@ -76,7 +80,7 @@
         if (END.test(cleanName(t))) break;
         if (hx) i++;
         if ((m = t.match(DAY))) day = m[1] ? +m[1] : (CN[m[2]] || +m[2] || day + 1);
-        if (!title && level === 1) title = cleanName(t);
+        if (!title && level === 1) title = t;
         secs.push({ head: t, level, lines: [], day });
       } else {
         const p = plain(raw);
@@ -108,26 +112,26 @@
       const headOk = s.head && s.head.length <= 60 && !DAY.test(s.head);
       hits.forEach((h, k) => {
         const lim = k ? hits[k - 1].i : -1, next = k + 1 < hits.length ? hits[k + 1].i : s.lines.length;
-        let name = '';
+        let name = '', nameAt = -1;
         const b = cleanName(h.before || '').replace(/(?:地址|address)[\s:：]*$/i, '').trim();
         if (b.length >= 2 && b.length <= 30 && !/[。，！？]|位於|位在|坐落/.test(b)) name = b;
         else if (hits.length === 1 && headOk) name = s.head;
         else {
           for (let j = h.i - 1; !name && j > lim; j--) {
             const l = s.lines[j];
-            if (!ANY_LABEL.test(l) && cleanName(l).length <= 40 && !/[。！？]/.test(l)) name = l;
+            if (!ANY_LABEL.test(l) && !CREDIT.test(l) && cleanName(l).length <= 40 && !/[。！？]/.test(l)) { name = l; nameAt = j; }
           }
           if (!name && headOk) name = s.head;
         }
         let hours = '';
-        for (let j = lim + 1; j < next; j++) {
+        for (let j = (nameAt >= 0 ? nameAt : lim) + 1; j < next; j++) {   // 店名之前的時間是上一家的
           const t = s.lines[j].match(HOUR_LABEL);
           if (t && (j > h.i || !hours)) { hours = t[1].trim(); if (j > h.i) break; }
         }
         // 「從公園旁的階梯…」這種不是地址，留作說明
         const real = TW_ADDR.test(h.addr) || !/[\u4e00-\u9fff]/.test(h.addr) || !/^(?:從|由|位於|在)/.test(h.addr) && /[路街道巷號村里丁番]|\d/.test(h.addr);
         const no = s.head.match(NUM);
-        add({ name, address: real ? h.addr : '', note: real ? '' : h.addr, hours, day: s.day, no: hits.length === 1 && no ? +no[1] : 0, cat: guessCat(cleanName(name), hits.length === 1 ? body : '') });
+        add({ name, address: real ? h.addr : '', note: real ? '' : h.addr, hours, day: s.day, no: hits.length === 1 && no ? +no[1] : 0, cat: guessCat(name, hits.length === 1 ? body : '') });
       });
 
       // 有編號、沒有地址的段落：把「A」、「B」、「C」這種連續列出的店名抓出來；沒有就用標題本身
@@ -135,7 +139,7 @@
         const no = +s.head.match(NUM)[1], names = [];
         for (const g of body.matchAll(/(?:「[^」\n]{2,20}」\s*[、和與]?\s*){2,}/g)) for (const q of g[0].matchAll(/「([^」]+)」/g)) names.push(q[1]);
         if (names.length) names.forEach(nm => add({ name: nm, address: '', note: cleanName(s.head), hours: '', day: s.day, no, cat: guessCat(nm + ' ' + cleanName(s.head), '') === 'food' ? 'food' : 'shop' }));
-        else if (body.length > 20) add({ name: s.head, address: '', note: '', hours: '', day: s.day, no, cat: guessCat(cleanName(s.head), body) });
+        else if (body.length > 20) add({ name: s.head, address: '', note: '', hours: '', day: s.day, no, cat: guessCat(s.head, body) });
       }
     }
     out.forEach((p, i) => { p.id = i + 1; });
@@ -251,7 +255,7 @@
   function checkHours(text, weekday, minute) {
     const t = half(String(text || ''));
     if (!t) return null;
-    if (/每月/.test(t)) { if (!/每月[^）)]*公休/.test(t)) return null; }
+    if (/每月/.test(t)) { if (!/每月[^）)]*休/.test(t)) return null; }
     else for (const m of t.matchAll(/((?:(?:週|周|星期|禮拜)?[一二三四五六日天](?:[、,，和及與\s]*))+)\s*(?:公?休|店休|休館|不營業)/g)) {
       const days = [...m[1].replace(/週日|周日|星期日/g, '日').matchAll(/[一二三四五六日天]/g)].map(x => W[x[0]]);
       if (days.includes(weekday)) return 'closed';
@@ -265,7 +269,15 @@
     return rs.some(r => minute >= r[0] && minute < r[1]) ? 'ok' : 'off';
   }
 
-  const api = { parseArticle, buildRoutes, checkHours, shortest, cluster, centerOf, dist, pathLen, geoAddr, hasNo, isTW, districtOf, nameQueries, plain, sameName, searchRadius };
+  /* 讀取服務拿到的是「安全驗證」頁或錯誤頁，不是文章 */
+  function blocked(text) {
+    const t = String(text || '').slice(0, 3000);
+    if (/^Title:\s*(?:Just a moment|Attention Required|Access Denied|請稍候)/mi.test(t) || /Performing security verification|challenges\.cloudflare\.com|returned error (?:401|403|429|451)/i.test(t)) return 'bot';
+    const m = t.match(/returned error (\d{3})/i);
+    return m ? m[1] : '';
+  }
+
+  const api = { parseArticle, buildRoutes, checkHours, shortest, cluster, centerOf, dist, pathLen, geoAddr, hasNo, isTW, districtOf, nameQueries, plain, sameName, searchRadius, blocked };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TripMap = api;
 })(typeof window !== 'undefined' ? window : globalThis);
